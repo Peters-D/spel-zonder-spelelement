@@ -47,8 +47,10 @@ const noErrors = page => eq(page.errors, [], 'fouten in de pagina');
 const text = (page, sel) => page.textContent(sel).then(t => t.trim());
 const hScroll = page => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-async function setupOnlineLeaveFixture(page, { host = true, failDelete = false, singlePlayer = false } = {}){
-  return page.evaluate(({ host, failDelete, singlePlayer }) => {
+// Een kamer met een nagebootste server. rpc('leave_room') volgt public.leave_room uit supabase/online-leave-room.sql; de echte functie en de
+// RLS-regels zijn apart gecontroleerd in de database zelf (deze nabootsing kent die regels niet).
+async function setupOnlineLeaveFixture(page, { host = true, failLeave = '', singlePlayer = false } = {}){
+  return page.evaluate(({ host, failLeave, singlePlayer }) => {
     const hostId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const guestId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     const me = host ? hostId : guestId;
@@ -67,7 +69,7 @@ async function setupOnlineLeaveFixture(page, { host = true, failDelete = false, 
         ...(!singlePlayer ? [{ room: room.code, user_id: guestId, name: 'Gast', seat: 1, joined_at: room.created_at }] : [])
       ],
       operations: [],
-      failDelete,
+      failLeave,
       channelRemoved: false
     };
     onlineRoom = Object.assign({}, room);
@@ -82,62 +84,34 @@ async function setupOnlineLeaveFixture(page, { host = true, failDelete = false, 
     onlineRender();
     onlineClientInstance = {
       removeChannel(){ state.channelRemoved = true; },
-      from(table){
-        let action = 'select', values = null;
-        const filters = [];
-        const query = {
-          select(){ return query; },
-          update(next){ action = 'update'; values = next; return query; },
-          delete(){ action = 'delete'; return query; },
-          eq(key, value){ filters.push([key, value]); return query; },
-          single(){ return query; },
-          then(resolve, reject){
-            state.operations.push({ table, action, values, filters: filters.slice() });
-            let result;
-            if (table === 'rooms' && action === 'update'){
-              const oldHost = filters.find(filter => filter[0] === 'host');
-              if (!state.room || state.room.code !== filters.find(filter => filter[0] === 'code')[1] ||
-                  (oldHost && state.room.host !== oldHost[1])){
-                result = { data: null, error: { message: 'room update matched no row' } };
-              } else {
-                state.room = Object.assign({}, state.room, values);
-                result = { data: Object.assign({}, state.room), error: null };
-              }
-            } else if (table === 'rooms' && action === 'delete'){
-              state.room = null;
-              state.players = [];
-              result = { data: { code: 'A1BCD' }, error: null };
-            } else if (table === 'room_players' && action === 'delete'){
-              if (state.failDelete) result = { data: null, error: { message: 'membership delete denied' } };
-              else {
-                const userFilter = filters.find(filter => filter[0] === 'user_id');
-                const i = state.players.findIndex(player => player.user_id === userFilter[1]);
-                if (i < 0) result = { data: null, error: { message: 'membership missing' } };
-                else {
-                  const [removed] = state.players.splice(i, 1);
-                  result = { data: { user_id: removed.user_id }, error: null };
-                }
-              }
-            } else if (table === 'room_players'){
-              const roomFilter = filters.find(filter => filter[0] === 'room');
-              result = { data: state.players.filter(player => player.room === roomFilter[1]).map(player => Object.assign({}, player)), error: null };
-            } else result = { data: null, error: { message: 'unexpected database operation' } };
-            return Promise.resolve(result).then(resolve, reject);
+      rpc(name, args){
+        state.operations.push({ rpc: name, args });
+        if (state.failLeave) return Promise.resolve({ data: null, error: { message: state.failLeave } });
+        if (name !== 'leave_room' || !state.room || state.room.code !== args.p_code) return Promise.resolve({ data: { result: 'absent' }, error: null });
+        if (state.room.host !== me && !state.players.some(player => player.user_id === me)) return Promise.resolve({ data: { result: 'absent' }, error: null });
+        if (state.room.host === me){
+          const next = state.players.filter(player => player.user_id !== me).sort((a, b) => a.seat - b.seat)[0];
+          if (!next){
+            state.room = null;
+            state.players = [];
+            return Promise.resolve({ data: { result: 'deleted' }, error: null });
           }
-        };
-        return query;
+          state.room = Object.assign({}, state.room, { host: next.user_id });
+        }
+        state.players = state.players.filter(player => player.user_id !== me);
+        return Promise.resolve({ data: { result: 'left', host: state.room.host }, error: null });
       }
     };
     window.__onlineLeaveState = state;
     return { hostId, guestId };
-  }, { host, failDelete, singlePlayer });
+  }, { host, failLeave, singlePlayer });
 }
 
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 
 // ---- Online kamer verlaten ----
-test('online gast verwijdert zijn lidmaatschap voor het verbreken van de verbinding', async page => {
+test('online gast verlaat de kamer met één aanroep en is daarna los van de kamer', async page => {
   const ids = await setupOnlineLeaveFixture(page, { host: false });
   await page.evaluate(() => onlineLeaveRoom());
   const result = await page.evaluate(() => ({
@@ -146,15 +120,17 @@ test('online gast verwijdert zijn lidmaatschap voor het verbreken van de verbind
     roster: onlinePlayers.map(player => player.user_id),
     localCode: localStorage.getItem(ONLINE_ROOM_KEY),
     serverPlayers: window.__onlineLeaveState.players.map(player => player.user_id),
-    operations: window.__onlineLeaveState.operations.map(operation => operation.table + '.' + operation.action)
+    serverHost: window.__onlineLeaveState.room.host,
+    operations: window.__onlineLeaveState.operations.map(operation => operation.rpc + ' ' + operation.args.p_code)
   }));
   ok(!result.active && result.channel === null && result.localCode === null, 'de gast bleef lokaal verbonden na vertrek');
   ok(!result.roster.includes(ids.guestId) && !result.serverPlayers.includes(ids.guestId), 'de gast staat nog in de spelerslijst');
-  eq(result.operations, ['room_players.delete'], 'databasevolgorde bij gast vertrek');
+  ok(result.serverHost === ids.hostId, 'de host is veranderd door het vertrek van een gast');
+  eq(result.operations, ['leave_room A1BCD'], 'de gast gebruikt één aanroep');
   noErrors(page);
 });
 
-test('online host draagt eigenaarschap over tijdens een lopend spel en verwijdert daarna zichzelf', async page => {
+test('online host verlaat een lopend spel: de gast wordt host en de host verdwijnt in één aanroep', async page => {
   const ids = await setupOnlineLeaveFixture(page);
   const leaveButtonVisible = await page.isVisible('#onlineLeaveGameBtn');
   await page.click('#onlineLeaveGameBtn');
@@ -162,15 +138,15 @@ test('online host draagt eigenaarschap over tijdens een lopend spel en verwijder
   const result = await page.evaluate(() => ({
     active: onlineIsActive(),
     host: window.__onlineLeaveState.room.host,
-    operations: window.__onlineLeaveState.operations.map(operation => operation.table + '.' + operation.action),
+    operations: window.__onlineLeaveState.operations.map(operation => operation.rpc),
     players: onlinePlayers.map(player => player.user_id),
     serverPlayers: window.__onlineLeaveState.players.map(player => player.user_id)
   }));
+  ok(leaveButtonVisible, 'de host kon vanuit het actieve spel niet vertrekken');
   ok(!result.active, 'de host bleef lokaal verbonden na vertrek');
   ok(result.host === ids.guestId, 'hosteigenaarschap is niet overgedragen aan de overblijvende speler');
   ok(!result.players.includes(ids.hostId) && !result.serverPlayers.includes(ids.hostId), 'de vertrokken host staat nog in de spelerslijst');
-  eq(result.operations, ['rooms.update', 'room_players.delete'], 'databasevolgorde bij host vertrek');
-  ok(leaveButtonVisible, 'de host kon vanuit het actieve spel niet vertrekken');
+  eq(result.operations, ['leave_room'], 'overdracht en vertrek zijn één aanroep');
   noErrors(page);
 });
 
@@ -180,31 +156,42 @@ test('online host verwijdert de kamer als er niemand overblijft', async page => 
   const result = await page.evaluate(() => ({
     active: onlineIsActive(),
     room: window.__onlineLeaveState.room,
-    players: window.__onlineLeaveState.players,
-    operations: window.__onlineLeaveState.operations.map(operation => operation.table + '.' + operation.action)
+    players: window.__onlineLeaveState.players.length,
+    localCode: localStorage.getItem(ONLINE_ROOM_KEY),
+    status: onlineStatus.textContent
   }));
-  ok(!result.active && result.room === null && result.players.length === 0, 'de lege kamer is niet beëindigd');
-  eq(result.operations, ['rooms.delete'], 'databaseoperatie bij vertrek van de laatste host');
+  ok(!result.active && result.localCode === null, 'de host bleef lokaal verbonden');
+  ok(result.room === null && result.players === 0, 'de lege kamer bestaat nog op de server');
+  ok(result.status.includes('verwijderd'), 'de melding mist: ' + result.status);
   noErrors(page);
 });
 
-test('online vertrekfout behoudt de verbinding en draait hostoverdracht terug', async page => {
-  await setupOnlineLeaveFixture(page, { failDelete: true });
+test('online vertrekfout behoudt de verbinding en de rol', async page => {
+  const ids = await setupOnlineLeaveFixture(page, { failLeave: 'server onbereikbaar' });
   await page.evaluate(() => onlineLeaveRoom());
   const result = await page.evaluate(() => ({
     active: onlineIsActive(),
-    host: onlineRoom && onlineRoom.host,
-    currentUser: onlineUser && onlineUser.id,
     channel: !!onlineChannel,
     status: onlineStatus.textContent,
-    retryHost: onlineClientInstance && onlineRoom ? onlineRoom.host === onlineUser.id : false,
+    leaving: onlineLeaving,
+    host: onlineRoom && onlineRoom.host,
     serverHost: window.__onlineLeaveState.room.host,
-    operations: window.__onlineLeaveState.operations.map(operation => operation.table + '.' + operation.action)
+    serverPlayers: window.__onlineLeaveState.players.length,
+    operations: window.__onlineLeaveState.operations.map(operation => operation.rpc)
   }));
-  ok(result.active && result.channel && result.retryHost, 'de client bleef niet in de kamer met hostrechten');
-  ok(result.serverHost === result.currentUser, 'hosteigenaarschap is niet teruggezet na een fout');
-  eq(result.operations, ['rooms.update', 'room_players.delete', 'room_players.select', 'rooms.update'], 'host rollback operaties');
-  ok(/membership delete denied/.test(result.status), 'de foutmelding ontbreekt: ' + result.status);
+  ok(result.active && result.channel, 'de client verliet de kamer ondanks de fout');
+  ok(result.host === ids.hostId && result.serverHost === ids.hostId && result.serverPlayers === 2, 'er is toch iets op de server veranderd');
+  ok(!result.leaving, 'het vertrek blijft als bezig staan, een nieuwe poging kan niet');
+  ok(/server onbereikbaar/.test(result.status), 'de foutmelding ontbreekt: ' + result.status);
+  eq(result.operations, ['leave_room'], 'er is niets anders aangeroepen');
+  noErrors(page);
+});
+
+test('online vertrek zonder de databasefunctie wijst naar het sql-bestand', async page => {
+  await page.evaluate(() => onlineShowError({ code: 'PGRST202', message: 'Could not find the function public.leave_room(p_code) in the schema cache' }));
+  const status = await text(page, '#onlineStatus');
+  ok(status.includes('supabase/online-leave-room.sql'), 'de melding wijst niet naar het sql-bestand: ' + status);
+  ok(status.includes('Could not find the function'), 'de oorspronkelijke databasefout ontbreekt: ' + status);
   noErrors(page);
 });
 
