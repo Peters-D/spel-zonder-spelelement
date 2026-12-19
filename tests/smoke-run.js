@@ -3105,16 +3105,79 @@ asyncTests.push(async () => {
   run('groupsMeId = "A"');
   // De keuze wacht tot het spel is afgesloten (hier bij de derde keer lezen) en gaat dan naar de database.
   run('__db.finishAtRead = 3');
-  await run('groupsWinnerRuleChosen("battleFirst", true)');
+  if (await run('groupsWinnerRuleChosen("battleFirst", true)') !== true) fail('een opgeslagen keuze geeft true terug');
   if (calls() !== 1 || run('__db.game.status') !== 'finished') fail('de keuze hoort pas na het afsluiten te worden opgeslagen, niet ' + calls() + ' keer');
   if (!/staat in het volgende spel aan, gekozen door Anna/.test(status())) fail('de uitkomst hoort in de melding te staan: ' + status());
   // Een tweede keuze voor hetzelfde spel weigert de database; de melding zegt dat.
-  await run('groupsWinnerRuleChosen("twoBeatsAce", false)');
+  if (await run('groupsWinnerRuleChosen("twoBeatsAce", false)') !== false) fail('een geweigerde keuze geeft false terug (de tegels blijven staan)');
   if (!/al een regel omgezet/.test(status()) || run('__db.changes.length') !== 1) fail('een tweede keuze hoort geweigerd te worden: ' + status());
   // Wordt het spel nooit afgesloten, dan geeft het apparaat het op met een duidelijke melding en vraagt de database niets.
   run(`__db.game.status = 'playing'; __db.changes.length = 0; __db.calls.length = 0; __db.finishAtRead = 0`);
-  await run('groupsWinnerRuleChosen("battleFirst", true)');
+  if (await run('groupsWinnerRuleChosen("battleFirst", true)') !== false) fail('zonder afsluiten geeft de keuze false terug');
   if (calls() !== 0 || !/nog niet afgesloten/.test(status())) fail('zonder afsluiten hoort er niets opgeslagen te worden: ' + status());
+});
+
+// ---- groepsspel: een spel verlaten en een volgend spel beginnen (groups.js) ----
+asyncTests.push(async () => {
+  const fail = t => failures.push('groepsspel vertrekken en volgend spel: ' + t);
+  run(`(() => {
+    const db = { members: ['A', 'B'].map((id, i) => ({ id, group_id: 'grp', name: ['Anna', 'Bas'][i], user_id: 'u' + i, is_owner: i === 0 })),
+      games: [{ id: 'g1', group_id: 'grp', number: 1, status: 'lobby', seed: null, settings: {} }],
+      players: [{ game_id: 'g1', member_id: 'A', seat: null, steps: 0 }, { game_id: 'g1', member_id: 'B', seat: null, steps: 0 }], calls: [] };
+    const from = name => { let rows = null, desc = false, limit = null; const q = {
+      select(){ return q; }, eq(col, val){ rows = (rows || (name === 'group_members' ? db.members : name === 'games' ? db.games : db.players)).filter(r => r[col] === val); return q; },
+      order(col, o){ desc = !!o && o.ascending === false; return q; }, limit(n){ limit = n; return q; },
+      then(res, rej){ let out = (rows || []).map(r => Object.assign({}, r)); if (desc) out.sort((a, b) => b.number - a.number); if (limit) out = out.slice(0, limit); return Promise.resolve({ data: out, error: null }).then(res, rej); } }; return q; };
+    const rpc = (fn, args) => {
+      db.calls.push([fn, args]);
+      if (fn === 'leave_game'){
+        const g = db.games.find(x => x.id === args.p_game);
+        if (!g) return Promise.resolve({ data: { result: 'absent' }, error: null });
+        if (g.status !== 'lobby') return Promise.resolve({ data: null, error: { message: 'Een gestart spel kun je niet verlaten.' } });
+        db.players = db.players.filter(p => !(p.game_id === g.id && p.member_id === globalThis.__me));
+        if (!db.players.some(p => p.game_id === g.id)){ db.games = db.games.filter(x => x.id !== g.id); return Promise.resolve({ data: { result: 'deleted' }, error: null }); }
+        return Promise.resolve({ data: { result: 'left' }, error: null });
+      }
+      if (fn === 'create_game'){
+        const number = Math.max(0, ...db.games.map(x => x.number)) + 1;
+        db.games.push({ id: 'g' + number, group_id: 'grp', number, status: 'lobby', seed: null, settings: {} });
+        db.players.push({ game_id: 'g' + number, member_id: globalThis.__me, seat: null, steps: 0 });
+        return Promise.resolve({ data: { game_id: 'g' + number, number }, error: null });
+      }
+      return Promise.resolve({ data: null, error: { message: 'Niet toegestaan.' } });
+    };
+    globalThis.__db = db; globalThis.__me = 'A';
+    onlineClientInstance = { from, rpc, channel(){ const c = { on(){ return c; }, subscribe(){ return c; } }; return c; }, removeChannel(){} };
+    groupsMeId = 'A'; groupsGroupId = 'grp'; groupsStarted = false; groupsStartedGame = null; groupsSnap = null;
+  })()`);
+  const calls = name => run(`__db.calls.filter(c => c[0] === "${name}").length`);
+  const status = () => run('groupsStatus.textContent');
+  await run('groupsRefresh()');
+  // Een nieuw spel kan niet zolang er al een wacht.
+  await run('groupsAction(groupsNewGame)');
+  if (calls('create_game') !== 0 || !/wacht al een nieuw spel/.test(status())) fail('met een spel in de lobby hoort een nieuw spel geweigerd te worden: ' + status());
+  // Vertrekken uit de lobby: Anna gaat weg, Bas blijft, het spel blijft bestaan.
+  await run('groupsAction(groupsLeaveGame)');
+  if (calls('leave_game') !== 1 || run('__db.players.filter(p => p.game_id === "g1").length') !== 1) fail('Anna hoort uit het spel te zijn, Bas blijft');
+  if (run('groupsSnap.players.some(p => p.member_id === "A")')) fail('de stand hoort Anna niet meer te tonen');
+  // Bas vertrekt ook: het lege spel verdwijnt en de stand heeft geen spel meer.
+  run('globalThis.__me = "B"; groupsMeId = "B"');
+  await run('groupsAction(groupsLeaveGame)');
+  if (run('__db.games.length') !== 0 || run('groupsSnap.game') !== null) fail('een leeg spel hoort te verdwijnen');
+  // Een gestart spel kun je niet verlaten; het apparaat vraagt het de database niet eens.
+  run(`__db.games.push({ id: 'g1', group_id: 'grp', number: 1, status: 'playing', seed: 's', settings: {} }); __db.calls.length = 0`);
+  run('groupsSnap = { game: __db.games[0], players: [], names: {} }');
+  await run('groupsAction(groupsLeaveGame)');
+  if (calls('leave_game') !== 0 || !/kun je niet verlaten/.test(status())) fail('vertrekken uit een gestart spel hoort geweigerd te worden: ' + status());
+  // Volgend spel: niet zolang het huidige nog bezig is; wel als het is afgesloten.
+  await run('groupsAction(groupsNewGame)');
+  if (calls('create_game') !== 0 || !/nog bezig/.test(status())) fail('een nieuw spel tijdens een lopend spel hoort geweigerd te worden: ' + status());
+  run(`__db.games[0].status = 'finished'; __db.players.push({ game_id: 'g1', member_id: 'A', seat: 0, steps: 5 }, { game_id: 'g1', member_id: 'B', seat: 1, steps: 5 })`);
+  run('globalThis.__me = "A"; groupsMeId = "A"; groupsStarted = true; groupsStartedGame = "g1"');
+  await run('groupsRefresh()');
+  await run('groupsNextGame()');
+  if (calls('create_game') !== 1 || run('groupsSnap.game.number') !== 2 || run('groupsSnap.game.status') !== 'lobby') fail('na het einde hoort "Volgend spel" een nieuw spel in de lobby te maken');
+  if (run('groupsStartedGame') !== 'g1') fail('het afgesloten spel blijft op het bord tot het volgende spel begint');
 });
 
 // ---- doorspoelen en de statistieken (controls.js, stats.js) ----
