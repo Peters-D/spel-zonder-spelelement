@@ -7,7 +7,9 @@
 //     nieuwe stand aan de server (confirm_step). De tafel staat op de laagste teller van alle spelers in het spel (stepsTable).
 //   - Andere apparaten spelen het spel zelf na vanaf de seed, tot de tafelstap (of tot hun eigen teller als die hoger is).
 //   - Wie al een stap voor de tafel uit is, wacht op de anderen (stepsCanConfirm). Die regel zit alleen hier, niet in de database.
-// Nog niet gedaan: de uitslag opslaan (finish_game), de winnaar een regel laten omzetten (choose_rule), vertrekken uit een spel.
+//   - Is het spel afgelopen en heeft de hele tafel de laatste stap bevestigd, dan meldt dit apparaat de uitslag met finish_game
+//     (winnaar(s), rondes, battles). De eerste melding telt; de andere apparaten krijgen "already" terug. Bij een gelijkspel (niemand wint) wordt niets gemeld.
+// Nog niet gedaan: de winnaar een regel laten omzetten (choose_rule), een volgend spel, vertrekken uit een spel.
 
 let groupsGroupId = null;
 let groupsMeId = null;        // mijn lid-id in de groep
@@ -21,6 +23,9 @@ let groupsFailed = false;
 let groupsSeq = 0;
 let groupsLastWrite = null;
 let groupsChannel = null;
+let groupsWinnerIds = [];     // speler-ids (= stoelnummers) van de winnaar(s) van dit spel, door endGame in game.js doorgegeven
+let groupsFinishedGame = null; // het spel waarvan de uitslag is gemeld (of dat al is afgelopen)
+let groupsLastFinish = null;
 
 const groupsPanel = document.getElementById('groupsPanel');
 const groupsStatus = document.getElementById('groupsStatus');
@@ -117,6 +122,7 @@ function groupsApply(snap){
   if (snap.game && snap.game.status === 'playing'){
     if (!groupsStarted || groupsStartedGame !== snap.game.id) groupsBeginGame(snap);
     groupsCatchUp();
+    groupsLastFinish = groupsMaybeFinish();
   }
   groupsRender();
 }
@@ -141,6 +147,8 @@ function groupsBeginGame(snap){
   game = dealGame(names, rules, game0.seed);
   groupsLocalStep = 0;
   groupsFailed = false;
+  groupsWinnerIds = [];
+  groupsFinishedGame = null;
   groupsStarted = true;
   groupsStartedGame = game0.id;
   launchGame();
@@ -198,7 +206,38 @@ function groupsAfterAdvance(){
     .finally(() => {
       groupsPending = false;
       groupsRender();
-    });
+    })
+    .then(() => { groupsLastFinish = groupsMaybeFinish(); });
+}
+
+// endGame (game.js) geeft door wie het spel won: één speler, of meer spelers samen. Leeg bij een gelijkspel.
+function groupsRememberWinners(ids){
+  groupsWinnerIds = Array.isArray(ids) ? ids.filter(Number.isInteger) : [];
+}
+
+// Is het spel afgelopen, dan melden we de uitslag, één keer per spel. Een gelijkspel (niemand wint) wordt niet gemeld: finish_game
+// eist minstens één winnaar. Mislukt het melden, dan blokkeert het apparaat en brengt "Opnieuw synchroniseren" het terug.
+async function groupsMaybeFinish(){
+  const snap = groupsSnap;
+  if (!groupsStarted || !snap || !snap.game || snap.game.status !== 'playing' || groupsFinishedGame === groupsStartedGame) return;
+  if (phase !== 'game-over' || groupsWinnerIds.length === 0) return;
+  if (!snap.players.some(p => p.member_id === groupsMeId)) return;
+  // Pas melden als de hele tafel de laatste stap heeft bevestigd. Eerder kan niet: zodra het spel is afgesloten, weigert confirm_step
+  // ("niet bezig") en kunnen spelers die nog een stap te gaan hebben het einde nooit bevestigen.
+  if (stepsTable(groupsCounters(snap), groupsMembers(snap)) < groupsLocalStep) return;
+  const bySeat = snap.players.filter(p => p.seat !== null).sort((a, b) => a.seat - b.seat);
+  const winners = groupsWinnerIds.map(id => bySeat[id] && bySeat[id].member_id);
+  if (winners.some(w => !w)) return;
+  groupsFinishedGame = groupsStartedGame;
+  try {
+    await groupsRpc('finish_game', { p_game: groupsStartedGame, p_winners: winners, p_shared: winners.length > 1, p_rounds: statsRoundCount, p_battles: statsTotalBattles });
+    await groupsRefresh();
+  } catch (error){
+    groupsFinishedGame = null;
+    groupsFailed = true;
+    groupsSetStatus((error && error.message || String(error)) + ' De uitslag is niet opgeslagen. Druk op "Opnieuw synchroniseren".', true);
+    groupsRender();
+  }
 }
 
 // Begint dit spel opnieuw vanaf de seed en haalt in tot de stand van de server.
