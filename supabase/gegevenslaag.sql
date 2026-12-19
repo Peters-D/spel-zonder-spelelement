@@ -1,5 +1,5 @@
 -- De gegevenslaag voor spelen in een vaste groep: groepen, leden, spellen, uitslagen en het logboek van regelwijzigingen.
--- ONTWERP: nog niet toegepast op een Supabase-project. Proef: zie supabase/gegevenslaag-test.sql.
+-- TOEGEPAST op het Supabase-project cdoylfnwkmtgpcttxjin op 19 december 2026 (migratie "gegevenslaag"); de site gebruikt hem nog niet. Proef: zie supabase/gegevenslaag-test.sql.
 --
 -- Uitgangspunten
 --   - Niemand schrijft rechtstreeks naar de tabellen. Alle wijzigingen lopen via de functies onderaan (security definer), die zelf

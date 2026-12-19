@@ -178,7 +178,7 @@ Online spelen gebruikt een Supabase-project. In het project moeten staan:
 
 Wil je een eigen project gebruiken, zet dan de URL en de publieke sleutel in `js/config.js`.
 
-**Ontwerp, nog niet toegepast:** [`supabase/gegevenslaag.sql`](supabase/gegevenslaag.sql) beschrijft de gegevenslaag voor spelen in een vaste groep (groepen, leden, spellen, uitslagen en een logboek van regelwijzigingen), met een proef in [`supabase/gegevenslaag-test.sql`](supabase/gegevenslaag-test.sql). Het spel gebruikt die laag nog niet.
+**Toegepast op het Supabase-project, nog niet in gebruik door het spel:** [`supabase/gegevenslaag.sql`](supabase/gegevenslaag.sql) beschrijft de gegevenslaag voor spelen in een vaste groep (groepen, leden, spellen, uitslagen en een logboek van regelwijzigingen), met een proef in [`supabase/gegevenslaag-test.sql`](supabase/gegevenslaag-test.sql). Het spel gebruikt die laag nog niet; de tabellen en functies staan wel al in de database.
 
 ## Werken aan dit project
 
