@@ -76,7 +76,7 @@ Alleen ontwerp; nog niet gebouwd.
 ## 7. Mogelijke volgorde van werk
 1. Gegevens en identiteit: de gegevenslaag toepassen (na akkoord van de eigenaar), de tabellen van het huidige model vastleggen als SQL.
 2. Kamer en lobby via functies: aanmaken, meedoen, starten, vertrekken.
-3. Spelen over meerdere dagen: de teller per speler, inhalen, "wacht op …".
+3. Spelen over meerdere dagen: de teller per speler, inhalen, "wacht op …". Het rekenwerk (`js/steps.js`, met tests in de rooktest) staat er al; het is nog niet aangesloten op `js/online.js` en de database.
 4. Spel afronden: de regelkeuze van de winnaar, het volgende spel, de uitslag naar het archief.
 5. Archief: ranglijst en jaaroverzicht, met export en een back-up.
 
