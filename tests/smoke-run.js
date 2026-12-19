@@ -138,6 +138,7 @@ for (let mask = 0; mask < (1 << RULE_IDS.length); mask++){
   RULE_SETS[on.length ? on.join('+') : 'standard'] = sets;
 }
 const failures = [];
+const asyncTests = []; // onderdelen die op beloftes wachten; ze draaien aan het eind, voor de samenvatting (zie onderaan)
 const reportFailure = failures.push.bind(failures);
 failures.push = (...f) => muted ? failures.length : reportFailure(...f);
 let exampleCount = 0;
@@ -2874,6 +2875,108 @@ let liveChecked = 0;
   if (full.decks.reduce((a, b) => a + b, 0) + full.pot > 52) fail('er zijn kaarten bijgekomen: ' + J(full));
 }
 
+// ---- groepsspel: de stappenteller op de gegevenslaag (groups.js) ----
+asyncTests.push(async () => {
+  const fail = t => failures.push('groepsspel: ' + t);
+  const J = v => JSON.stringify(v);
+  // Een nagebootste database met de regels van confirm_step (supabase/gegevenslaag.sql): alleen je eigen teller, precies één stap verder.
+  run(`(() => {
+    const db = { members: [{ id: 'A', group_id: 'grp', name: 'Anna', user_id: 'u1', is_owner: true }, { id: 'B', group_id: 'grp', name: 'Bas', user_id: 'u2', is_owner: false }, { id: 'C', group_id: 'grp', name: 'Cor', user_id: 'u3', is_owner: false }],
+      game: { id: 'g1', group_id: 'grp', number: 1, status: 'playing', seed: 'groepstest', settings: { rules: {} } },
+      players: [{ game_id: 'g1', member_id: 'A', seat: 0, steps: 0 }, { game_id: 'g1', member_id: 'B', seat: 1, steps: 0 }, { game_id: 'g1', member_id: 'C', seat: 2, steps: 0 }], failNext: 0, calls: [] };
+    const table = name => name === 'group_members' ? db.members : name === 'games' ? [db.game] : db.players;
+    const from = name => { let rows = null, limit = null; const q = {
+      select(){ return q; }, eq(col, val){ rows = (rows || table(name)).filter(r => r[col] === val); return q; },
+      order(){ return q; }, limit(n){ limit = n; return q; },
+      then(res, rej){ let out = (rows || table(name)).map(r => Object.assign({}, r)); if (limit) out = out.slice(0, limit); return Promise.resolve({ data: out, error: null }).then(res, rej); } }; return q; };
+    const rpc = (fn, args) => {
+      db.calls.push([fn, args]);
+      if (db.failNext){ db.failNext--; return Promise.resolve({ data: null, error: { message: 'Mislukt.' } }); }
+      const me = db.players.find(p => p.member_id === globalThis.__me);
+      if (fn !== 'confirm_step' || !me || args.p_step !== me.steps + 1) return Promise.resolve({ data: null, error: { message: 'Niet toegestaan.' } });
+      me.steps = args.p_step; return Promise.resolve({ data: { steps: me.steps }, error: null });
+    };
+    globalThis.__db = db;
+    onlineClientInstance = { from, rpc, channel(){ const c = { on(){ return c; }, subscribe(){ return c; } }; return c; }, removeChannel(){} };
+  })()`);
+  const decks = () => run('JSON.stringify(game.players.map(p => p.deck.length))');
+  // Hetzelfde spel, zonder groep, na n stappen: de maatstaf.
+  const reference = n => { run('groupsStarted = false'); run(`(() => { numPlayers = 3; typedNames.splice(0, 3, 'Anna', 'Bas', 'Cor'); document.getElementById('seedInput').value = 'groepstest'; for (const r of RULES) ruleChoiceInputs[r.id].checked = DEFAULT_RULES[r.id]; game = dealGame(['Anna', 'Bas', 'Cor'], onlineReadRules({}, []), 'groepstest'); launchGame(); for (let i = 0; i < ${n}; i++) advance(); })()`); return decks(); };
+  // Zet dit apparaat op een speler en laat het de stand ophalen (een nieuw apparaat: begint opnieuw vanaf de seed).
+  const device = async me => { run(`globalThis.__me = '${me}'; groupsMeId = '${me}'; groupsGroupId = 'grp'; groupsStarted = false; groupsStartedGame = null; groupsFailed = false; groupsPending = false`); await run('groupsRefresh()'); };
+  const click = async () => { run('advance()'); await run('groupsLastWrite'); };
+  const setSteps = (a, b, c) => run(`__db.players[0].steps = ${a}; __db.players[1].steps = ${b}; __db.players[2].steps = ${c}`);
+
+  await device('A');
+  if (!run('groupsIsActive()')) fail('het spel staat niet op het bord');
+  if (run('groupsLocalStep') !== 0) fail('een nieuw spel begint op stap 0');
+  const start = decks();
+  if (start !== reference(0)) fail('de deling uit de seed hoort gelijk te zijn aan een gewoon spel: ' + start + ' tegen ' + reference(0));
+  // Anna klikt: één stap, bevestigd op de server, en dan moet ze wachten.
+  await device('A');
+  if (!run('groupsCanAdvance()')) fail('aan het begin mag iedereen een stap zetten');
+  await click();
+  if (run('__db.players[0].steps') !== 1) fail('de bevestiging staat niet in de database');
+  if (J(run('__db.calls.filter(c => c[0] === "confirm_step")')) !== J([['confirm_step', { p_game: 'g1', p_step: 1 }]])) fail('verwacht precies één bevestiging van stap 1');
+  if (run('groupsCanAdvance()')) fail('wie een stap voor is, moet wachten op de anderen');
+  // Bas en Cor zien nog stap 0 (de tafel staat op de laagste teller) en mogen zelf een stap zetten.
+  await device('B');
+  if (run('groupsLocalStep') !== 0) fail('Bas hoort nog op stap 0 te staan: de tafel wacht op hem en op Cor');
+  if (!run('groupsCanAdvance()')) fail('Bas mag een stap zetten');
+  await click();
+  await device('C');
+  await click();
+  // Nu hebben alle drie stap 1 bevestigd: elk apparaat haalt in tot stap 1 en is gelijk aan een gewoon spel.
+  for (const me of ['A', 'B', 'C']){
+    await device(me);
+    if (run('groupsLocalStep') !== 1) fail(me + ': na drie bevestigingen hoort de tafel op stap 1 te staan');
+    const got = decks();
+    if (got !== reference(1)) fail(me + ': de stand na stap 1 klopt niet met een gewoon spel: ' + got);
+    await device(me);
+    if (!run('groupsCanAdvance()')) fail(me + ': na een volle tafelstap mag je weer');
+  }
+  // Inhalen: tellers 5, 3 en 4. De tafel staat op 3; wie voor staat, speelt tot zijn eigen teller.
+  setSteps(5, 3, 4);
+  for (const [me, want] of [['A', 5], ['B', 3], ['C', 4]]){
+    await device(me);
+    if (run('groupsLocalStep') !== want) fail(me + ': hoort op stap ' + want + ' te staan, staat op ' + run('groupsLocalStep'));
+    const got = decks();
+    if (got !== reference(want)) fail(me + ': inhalen tot stap ' + want + ' geeft een andere stand dan een gewoon spel');
+    await device(me);
+  }
+  await device('A');
+  if (run('groupsCanAdvance()')) fail('Anna staat twee stappen voor en mag niet');
+  await device('B');
+  if (!run('groupsCanAdvance()')) fail('Bas staat op de tafelstap en mag wel');
+  // Een mislukte bevestiging: het apparaat staat dan een stap voor op de server. Het moet blokkeren en met opnieuw synchroniseren terugkomen.
+  setSteps(3, 3, 3);
+  await device('B');
+  run('__db.failNext = 1');
+  await click();
+  if (!run('groupsFailed')) fail('na een mislukte bevestiging hoort het apparaat te blokkeren');
+  if (run('groupsCanAdvance()')) fail('na een mislukte bevestiging mag er niet worden doorgespeeld');
+  if (run('__db.players[1].steps') !== 3) fail('de server hoort niet te zijn veranderd');
+  await run('groupsResync()');
+  if (run('groupsFailed')) fail('opnieuw synchroniseren hoort de fout weg te nemen');
+  if (run('groupsLocalStep') !== 3) fail('na opnieuw synchroniseren hoort het apparaat op stap 3 te staan');
+  if (decks() !== reference(3)) fail('na opnieuw synchroniseren klopt de stand niet met een gewoon spel');
+  await device('B');
+  if (!run('groupsCanAdvance()')) fail('na opnieuw synchroniseren mag je weer');
+  // Een lid van de groep dat niet meespeelt, mag niet doorspelen.
+  run('__db.members.push({ id: "D", group_id: "grp", name: "Dirk", user_id: "u4", is_owner: false })');
+  await device('D');
+  if (run('groupsCanAdvance()')) fail('wie niet in het spel zit, mag niet doorspelen');
+  // Ongeldige gegevens uit de database worden geweigerd.
+  run('__db.players[1].seat = 0');
+  let rejected = false;
+  try { await device('A'); } catch (e){ rejected = true; }
+  if (!rejected) fail('een dubbele stoel hoort te worden geweigerd');
+  run('__db.players[1].seat = 1');
+  // Zonder groepsspel verandert er niets aan de gewone knop.
+  run('groupsStarted = false');
+  if (!run('groupsCanAdvance()')) fail('zonder groepsspel hoort de spelknop gewoon te werken');
+});
+
 // ---- doorspoelen en de statistieken (controls.js, stats.js) ----
 {
   const fail = t => failures.push('doorspoelen: ' + t);
@@ -2963,6 +3066,8 @@ own('fixed', () => {
   for (const k of Object.keys(expected)) if (!actual[k]) failures.push(k + ': staat in expected.json maar wordt niet meer getest');
 });
 
+(async () => {
+for (const t of asyncTests) await t();
 // Tellers voor de samenvatting. Wat in de snelle controles wordt geteld, telt alleen het proces dat 'rest' heeft (anders tellen ze dubbel
 // als de processen worden samengevoegd); de tellers van de zware onderdelen zijn alleen gevuld bij het proces dat ze draait.
 const counts = {
@@ -2982,3 +3087,4 @@ if (failures.length){
   process.exit(1);
 }
 console.log('Alles in orde.');
+})();
