@@ -208,6 +208,14 @@ test('online vertrekfout behoudt de verbinding en draait hostoverdracht terug', 
   noErrors(page);
 });
 
+test('online permission denied wijst naar de Supabase-grantinstellingen', async page => {
+  await page.evaluate(() => onlineShowError({ code: '42501', message: 'permission denied for table rooms' }));
+  const status = await text(page, '#onlineStatus');
+  ok(status.includes('supabase/online-grants.sql'), 'de foutmelding wijst niet naar het grants-script: ' + status);
+  ok(status.includes('permission denied for table rooms'), 'de oorspronkelijke databasefout ontbreekt: ' + status);
+  noErrors(page);
+});
+
 // ---- Undo en auto-play ----
 test('stap terug tijdens auto-play stopt het auto-play en klopt met de kaarten', async page => {
   await startGame(page);

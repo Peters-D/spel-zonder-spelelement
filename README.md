@@ -84,6 +84,7 @@ Dezelfde uitleg staat in het spel zelf, onder de knop **📖 Spelregels**.
 
 Clone de repository en open `index.html` in een browser. Er is geen installatie of build-stap nodig.
 Online spelen vereist internet, anonieme Supabase-aanmelding en toegang tot Supabase Realtime; zonder kamer blijft het spel lokaal werken.
+Als Supabase `permission denied for table rooms` of `room_players` meldt, voer dan [`supabase/online-grants.sql`](supabase/online-grants.sql) uit in de SQL Editor van het Supabase-project. Deze SQL verleent de tabelrechten aan ingelogde (ook anonieme) gebruikers; RLS blijft actief en de bestaande policies moeten toegang beperken tot de juiste kamer en host.
 
 ```bash
 git clone https://github.com/Peters-D/spel-zonder-spelelement.git

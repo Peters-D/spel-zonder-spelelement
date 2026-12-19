@@ -43,7 +43,12 @@ function onlineIsHost(){
 }
 
 function onlineShowError(error){
-  onlineSetStatus(error && error.message ? error.message : String(error), true);
+  const message = error && error.message ? error.message : String(error);
+  if ((error && error.code === '42501') || /permission denied for table (rooms|room_players)/i.test(message)){
+    onlineSetStatus(message + ' Voer supabase/online-grants.sql uit in de Supabase SQL Editor; de RLS-policies blijven daarbij actief.', true);
+    return;
+  }
+  onlineSetStatus(message, true);
 }
 
 function onlineClient(){
