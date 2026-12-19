@@ -182,6 +182,7 @@ function groupsCanAdvance(){
   if (!groupsStarted) return true;
   if (groupsApplying) return true;
   if (groupsPending || groupsFailed || !groupsSnap) return false;
+  if (groupsSnap.game && groupsSnap.game.status !== 'playing') return false; // een afgesloten spel is om terug te kijken: confirm_step weigert hier
   const members = groupsMembers(groupsSnap);
   const counters = Object.assign({}, groupsCounters(groupsSnap));
   counters[groupsMeId] = groupsLocalStep; // wat dit apparaat al heeft gespeeld telt als eigen teller

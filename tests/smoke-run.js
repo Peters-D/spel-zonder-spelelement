@@ -3052,6 +3052,7 @@ asyncTests.push(async () => {
   if (run('phase') !== 'game-over' || run('groupsStartedGame') !== 'g2') fail('een afgelopen spel hoort te worden nagespeeld tot het einde');
   if (run('__db.calls.length') !== 0) fail('terugkijken mag niets melden of bevestigen: ' + J(run('__db.calls')));
   if (run('groupsLocalStep') !== ref.n) fail('terugkijken hoort op de laatste stap te eindigen, niet op ' + run('groupsLocalStep'));
+  if (run('groupsCanAdvance()') !== false) fail('in een afgesloten spel mag niemand nog een stap bevestigen');
   run(`__db.calls.push(['finish_game', 'eerder'])`);
   // Een mislukte melding blokkeert het apparaat; opnieuw synchroniseren probeert het nog eens.
   run(`__db.game.status = 'playing'; __db.finished = null; __db.failFinish = 1; __db.calls.length = 0`);
