@@ -40,11 +40,11 @@ Project `cdoylfnwkmtgpcttxjin` (eu-west-1). Gelezen met de beheertools, op 19 de
 ## 3. Bekende beperkingen
 Gecontroleerd door de code en de database te lezen, behalve waar anders staat.
 1. **Vertrek midden in een lopend spel.** De namenlijst van het spel (`rooms.settings.names`) blijft gelijk, de spelerslijst wordt korter. Gevolg: (a) een apparaat dat daarna ververst, kan niet meer terug het spel in (`onlineBeginGame` eist gelijke aantallen); (b) de winnaar wordt bepaald via de positie in de spelerslijst, dus na het vertrek van een speler met een lagere stoel kan de verkeerde speler de regelkeuze krijgen. Besluit: dit wordt niet opgelost in het huidige model (zie 4).
-2. **Iedereen die is aangemeld, kan alle kamers lezen** en zich als speler aan elke kamer toevoegen, zonder controle op fase of aantal. Een negende speler of een dubbele stoel laat bij iedereen de controle van de spelerslijst falen. De kamercode is dus geen geheim.
+2. **Iedereen die is aangemeld, kan alle kamers lezen** en zich als speler aan elke kamer toevoegen, zonder controle op fase of aantal. Een negende speler, of een rij met een lege of ongeldige stoel (niet 0 tot 7), laat bij iedereen de controle van de spelerslijst falen. Een dubbele stoel valt niet op: die controleert de code niet. De kamercode is dus geen geheim.
 3. **Winnaarskeuze en volgend spel** gaan via berichten waarin de afzender zelf opgeeft wie hij is. De host controleert dat, maar kan het niet bewijzen.
 4. **Kamers worden nooit opgeruimd.** De fase `finished` wordt nergens gezet.
 5. **Opnieuw meedoen met een andere naam** wordt stil genegeerd, omdat `room_players` geen wijzigregel heeft.
-6. **Twee spelers die tegelijk meedoen** kunnen dezelfde stoel kiezen (geen unieke index).
+6. **Twee spelers die tegelijk meedoen** kunnen dezelfde stoel kiezen (geen unieke index), en dat valt niet op.
 7. **Identiteit zit in de browser.** Wist iemand de browsergegevens of wisselt van apparaat, dan raakt hij zijn plek kwijt.
 8. **Niet getest:** het gedrag met twee echte apparaten via Realtime (onder meer of een vertrek meteen in de lijst van de anderen verschijnt), en gelijktijdige acties.
 9. **Externe code:** `supabase-js` komt van een CDN, zonder controlesom.
