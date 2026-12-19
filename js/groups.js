@@ -119,7 +119,8 @@ function groupsMembers(snap){
 
 function groupsApply(snap){
   groupsSnap = snap;
-  if (snap.game && snap.game.status === 'playing'){
+  // Ook een afgesloten spel wordt nagespeeld (terugkijken); melden doet groupsMaybeFinish alleen bij een spel dat nog loopt.
+  if (snap.game && (snap.game.status === 'playing' || snap.game.status === 'finished')){
     if (!groupsStarted || groupsStartedGame !== snap.game.id) groupsBeginGame(snap);
     groupsCatchUp();
     groupsLastFinish = groupsMaybeFinish();
