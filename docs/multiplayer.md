@@ -35,6 +35,8 @@ Project `cdoylfnwkmtgpcttxjin` (eu-west-1). Gelezen met de beheertools, op 19 de
 
 **Functie `leave_room(p_code)`** (`supabase/online-leave-room.sql`, toegepast): regelt het vertrek in één keer. Dat moet aan de databasekant, omdat de RLS-regel van `rooms` een host zijn rol niet zelf laat overdragen.
 
+**Gegevenslaag (nieuw, 19 december 2026):** de tabellen `groups`, `group_members`, `games`, `game_players`, `rule_changes`, `rule_catalog` en `member_claims`, de view `standings` en tien functies (zie `supabase/gegevenslaag.sql`). Alle tabellen hebben RLS; schrijven kan alleen via de functies. Het huidige online spel gebruikt ze niet.
+
 **Alleen als ontwerp in de repository:** de SQL om `rooms` en `room_players` aan te maken staat nog niet in de repository, alleen `supabase/online-grants.sql` (de rechten) en `supabase/online-leave-room.sql`. Wie een nieuw project maakt, kan de tabellen dus niet namaken uit de repository.
 
 ## 3. Bekende beperkingen
@@ -53,11 +55,11 @@ Gecontroleerd door de code en de database te lezen, behalve waar anders staat.
 - **Het online model wordt herbouwd.** De precieze vorm is nog open (zie 6). De host-gestuurde opzet van nu is een tijdelijke live-modus.
 - **Vertrek midden in een spel** (punt 3.1) wordt niet gerepareerd in het huidige model; het is vastgelegd als beperking (PR #90).
 - **Beginnen zonder e-mailaccounts.** Een lid is een naam in een groep, los van hoe iemand inlogt. Wist iemand zijn browser, dan koppelt de eigenaar het lid los en geeft een koppelcode aan de speler. Later inloggen met e-mail kan zonder het model te veranderen.
-- **Het ontwerp van de gegevenslaag** (groepen, leden, spellen, uitslagen, regellogboek) staat in `supabase/gegevenslaag.sql` en is gemerged als ontwerp, **niet toegepast** op het project. Het is getest met 50 controles op het project (in een teruggedraaide transactie) en lokaal in Postgres.
+- **Het ontwerp van de gegevenslaag** (groepen, leden, spellen, uitslagen, regellogboek) staat in `supabase/gegevenslaag.sql`. Hij is op 19 december 2026 **toegepast** op het project (migratie `gegevenslaag`, op verzoek van de eigenaar); het spel gebruikt hem nog niet. Vooraf getest met 50 controles op het project (in een teruggedraaide transactie) en lokaal in Postgres; na het toepassen is alleen nagelopen dat de objecten, de rechten en de realtime-lijst kloppen, niet opnieuw de functies zelf.
 - **De SQL staat in de repository, de uitvoering bij de eigenaar** (zie CONTRIBUTING.md, "Wijzigingen aan de database").
 
 ## 5. Het ontwerp voor de herbouw
-Alleen ontwerp; nog niet gebouwd.
+De database (de gegevenslaag) staat er sinds 19 december 2026; de rest is alleen ontwerp en nog niet gebouwd.
 - **Een groep met een vaste ledenlijst.** Spellen zijn van de groep. De scores, uitslagen en regelwijzigingen worden bewaard, zodat er een archief van een heel jaar ontstaat.
 - **Geen host voor het tempo meer.** Elke speler heeft een eigen teller van bevestigde stappen (`game_players.steps`). Het spel gaat een stap verder als alle spelers die nog meedoen die stap hebben bevestigd. Elk apparaat rekent de stand zelf uit (seed, regels, tellers). Zo kan het live én over meerdere dagen. De spelmotor en het regelsysteem blijven zoals ze zijn.
 - **Alle wijzigingen via databasefuncties.** Niemand schrijft rechtstreeks naar de tabellen; lezen mag alleen als je lid van de groep bent. Dat lost de punten 3.2 en 3.6 op.
@@ -74,7 +76,7 @@ Alleen ontwerp; nog niet gebouwd.
 6. Welke site is de echte: Vercel (`spel-zonder-spelelement.vercel.app`) of ook nog GitHub Pages? Opent de Vercel-site zonder Vercel-account (*Vercel Authentication* staat aan voor uitrollen zonder eigen domein; niet gecontroleerd)?
 
 ## 7. Mogelijke volgorde van werk
-1. Gegevens en identiteit: de gegevenslaag toepassen (na akkoord van de eigenaar), de tabellen van het huidige model vastleggen als SQL.
+1. Gegevens en identiteit: de gegevenslaag is toegepast; nog te doen: de tabellen van het huidige model vastleggen als SQL.
 2. Kamer en lobby via functies: aanmaken, meedoen, starten, vertrekken.
 3. Spelen over meerdere dagen: de teller per speler, inhalen, "wacht op …". Het rekenwerk (`js/steps.js`, met tests in de rooktest) staat er al; het is nog niet aangesloten op `js/online.js` en de database.
 4. Spel afronden: de regelkeuze van de winnaar, het volgende spel, de uitslag naar het archief.
