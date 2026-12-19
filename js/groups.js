@@ -60,7 +60,7 @@ function groupsValidPlayers(rows){
   if (!Array.isArray(rows) || rows.length > 8) throw new Error('De spelerslijst van het spel is ongeldig.');
   const seats = new Set(), ids = new Set();
   const players = rows.map(row => {
-    if (!row || typeof row.member_id !== 'string' || !Number.isInteger(row.steps) || row.steps < 0 || row.steps > 100000 ||
+    if (!row || typeof row.member_id !== 'string' || !stepsValid(row.steps) ||
         (row.seat !== null && (!Number.isInteger(row.seat) || row.seat < 0 || row.seat > 7)))
       throw new Error('Een speler in het spel bevat ongeldige gegevens.');
     if (ids.has(row.member_id) || (row.seat !== null && seats.has(row.seat))) throw new Error('Een speler of stoel staat dubbel in het spel.');

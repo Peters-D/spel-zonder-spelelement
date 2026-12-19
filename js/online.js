@@ -92,7 +92,7 @@ function onlineValidRoom(row){
     typeof row.code === 'string' && ONLINE_CODE_PATTERN.test(row.code) &&
     typeof row.host === 'string' && ONLINE_UUID_PATTERN.test(row.host) &&
     ['lobby', 'playing', 'finished'].includes(row.phase) &&
-    Number.isInteger(row.step) && row.step >= 0 && row.step <= 100000 &&
+    stepsValid(row.step) &&
     typeof row.created_at === 'string' && !Number.isNaN(Date.parse(row.created_at)) &&
     !!row.settings && typeof row.settings === 'object' && !Array.isArray(row.settings);
 }
