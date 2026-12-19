@@ -77,7 +77,7 @@ const ctx = vm.createContext({
 
 // ---- scripts laden in de volgorde van index.html ----
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const scripts = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]);
+const scripts = [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]).filter(src => !/^https?:\/\//i.test(src));
 if (scripts.length === 0){ console.error('Geen <script src> gevonden in index.html'); process.exit(1); }
 for (const src of scripts){
   try {
@@ -88,6 +88,26 @@ for (const src of scripts){
   }
 }
 const run = code => vm.runInContext(code, ctx);
+
+// Databasegegevens voor online kamers worden gecontroleerd voordat ze het spel bereiken.
+{
+  const parsed = run(`onlineReadSettings({
+    names: ['<img src=x>', 'Bas'], rules: DEFAULT_RULES, ownRules: [],
+    seed: 'test-seed', winnerRules: {}, generation: 0
+  })`);
+  if (parsed.names[0] !== '<img src=x>') fail('online: namen worden niet als gewone tekst behouden');
+  if (run("onlineReadRules({ 'custom-test': true }, ['custom-test'])['custom-test']") !== true)
+    fail('online: een actieve eigen regel wordt niet gedeeld');
+  for (const data of [
+    { names: ['Bas', {}], rules: {}, ownRules: [], seed: 's', winnerRules: {} },
+    { names: ['Bas', 'Noor'], rules: { onbekend: true }, ownRules: [], seed: 's', winnerRules: {} },
+    { names: ['Bas', 'Noor'], rules: {}, ownRules: ['geen json'], seed: 's', winnerRules: {} }
+  ]){
+    let rejected = false;
+    try { run('onlineReadSettings(' + JSON.stringify(data) + ')'); } catch (e){ rejected = true; }
+    if (!rejected) fail('online: ongeldige database-instellingen zijn niet afgewezen');
+  }
+}
 
 // Klik-loop waarin we het zichtbare spel uitspelen (zonder tekenen te testen).
 function playLive(){

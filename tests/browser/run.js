@@ -47,8 +47,161 @@ const noErrors = page => eq(page.errors, [], 'fouten in de pagina');
 const text = (page, sel) => page.textContent(sel).then(t => t.trim());
 const hScroll = page => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+// Een kamer met een nagebootste server. rpc('leave_room') volgt public.leave_room uit supabase/online-leave-room.sql; de echte functie en de
+// RLS-regels zijn apart gecontroleerd in de database zelf (deze nabootsing kent die regels niet).
+async function setupOnlineLeaveFixture(page, { host = true, failLeave = '', singlePlayer = false } = {}){
+  return page.evaluate(({ host, failLeave, singlePlayer }) => {
+    const hostId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const guestId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const me = host ? hostId : guestId;
+    const room = {
+      code: 'A1BCD', host: hostId, phase: 'playing', step: 0,
+      created_at: '2026-01-01T00:00:00.000Z',
+      settings: {
+        names: ['Host', 'Gast'], rules: DEFAULT_RULES, ownRules: [],
+        seed: 'test-seed', winnerRules: {}, generation: 0, winnerChoice: null
+      }
+    };
+    const state = {
+      room,
+      players: [
+        { room: room.code, user_id: hostId, name: 'Host', seat: 0, joined_at: room.created_at },
+        ...(!singlePlayer ? [{ room: room.code, user_id: guestId, name: 'Gast', seat: 1, joined_at: room.created_at }] : [])
+      ],
+      operations: [],
+      failLeave,
+      channelRemoved: false
+    };
+    onlineRoom = Object.assign({}, room);
+    onlineUser = { id: me };
+    onlinePlayers = state.players.slice();
+    onlineChannel = {};
+    onlineStarted = true;
+    onlineGeneration = 0;
+    onlineLocalStep = 0;
+    game = dealGame(room.settings.names, room.settings.rules, room.settings.seed);
+    launchGame();
+    onlineRender();
+    onlineClientInstance = {
+      removeChannel(){ state.channelRemoved = true; },
+      rpc(name, args){
+        state.operations.push({ rpc: name, args });
+        if (state.failLeave) return Promise.resolve({ data: null, error: { message: state.failLeave } });
+        if (name !== 'leave_room' || !state.room || state.room.code !== args.p_code) return Promise.resolve({ data: { result: 'absent' }, error: null });
+        if (state.room.host !== me && !state.players.some(player => player.user_id === me)) return Promise.resolve({ data: { result: 'absent' }, error: null });
+        if (state.room.host === me){
+          const next = state.players.filter(player => player.user_id !== me).sort((a, b) => a.seat - b.seat)[0];
+          if (!next){
+            state.room = null;
+            state.players = [];
+            return Promise.resolve({ data: { result: 'deleted' }, error: null });
+          }
+          state.room = Object.assign({}, state.room, { host: next.user_id });
+        }
+        state.players = state.players.filter(player => player.user_id !== me);
+        return Promise.resolve({ data: { result: 'left', host: state.room.host }, error: null });
+      }
+    };
+    window.__onlineLeaveState = state;
+    return { hostId, guestId };
+  }, { host, failLeave, singlePlayer });
+}
+
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
+
+// ---- Online kamer verlaten ----
+test('online gast verlaat de kamer met één aanroep en is daarna los van de kamer', async page => {
+  const ids = await setupOnlineLeaveFixture(page, { host: false });
+  await page.evaluate(() => onlineLeaveRoom());
+  const result = await page.evaluate(() => ({
+    active: onlineIsActive(),
+    channel: onlineChannel,
+    roster: onlinePlayers.map(player => player.user_id),
+    localCode: localStorage.getItem(ONLINE_ROOM_KEY),
+    serverPlayers: window.__onlineLeaveState.players.map(player => player.user_id),
+    serverHost: window.__onlineLeaveState.room.host,
+    operations: window.__onlineLeaveState.operations.map(operation => operation.rpc + ' ' + operation.args.p_code)
+  }));
+  ok(!result.active && result.channel === null && result.localCode === null, 'de gast bleef lokaal verbonden na vertrek');
+  ok(!result.roster.includes(ids.guestId) && !result.serverPlayers.includes(ids.guestId), 'de gast staat nog in de spelerslijst');
+  ok(result.serverHost === ids.hostId, 'de host is veranderd door het vertrek van een gast');
+  eq(result.operations, ['leave_room A1BCD'], 'de gast gebruikt één aanroep');
+  noErrors(page);
+});
+
+test('online host verlaat een lopend spel: de gast wordt host en de host verdwijnt in één aanroep', async page => {
+  const ids = await setupOnlineLeaveFixture(page);
+  const leaveButtonVisible = await page.isVisible('#onlineLeaveGameBtn');
+  await page.click('#onlineLeaveGameBtn');
+  await page.waitForFunction(() => !onlineIsActive());
+  const result = await page.evaluate(() => ({
+    active: onlineIsActive(),
+    host: window.__onlineLeaveState.room.host,
+    operations: window.__onlineLeaveState.operations.map(operation => operation.rpc),
+    players: onlinePlayers.map(player => player.user_id),
+    serverPlayers: window.__onlineLeaveState.players.map(player => player.user_id)
+  }));
+  ok(leaveButtonVisible, 'de host kon vanuit het actieve spel niet vertrekken');
+  ok(!result.active, 'de host bleef lokaal verbonden na vertrek');
+  ok(result.host === ids.guestId, 'hosteigenaarschap is niet overgedragen aan de overblijvende speler');
+  ok(!result.players.includes(ids.hostId) && !result.serverPlayers.includes(ids.hostId), 'de vertrokken host staat nog in de spelerslijst');
+  eq(result.operations, ['leave_room'], 'overdracht en vertrek zijn één aanroep');
+  noErrors(page);
+});
+
+test('online host verwijdert de kamer als er niemand overblijft', async page => {
+  await setupOnlineLeaveFixture(page, { singlePlayer: true });
+  await page.evaluate(() => onlineLeaveRoom());
+  const result = await page.evaluate(() => ({
+    active: onlineIsActive(),
+    room: window.__onlineLeaveState.room,
+    players: window.__onlineLeaveState.players.length,
+    localCode: localStorage.getItem(ONLINE_ROOM_KEY),
+    status: onlineStatus.textContent
+  }));
+  ok(!result.active && result.localCode === null, 'de host bleef lokaal verbonden');
+  ok(result.room === null && result.players === 0, 'de lege kamer bestaat nog op de server');
+  ok(result.status.includes('verwijderd'), 'de melding mist: ' + result.status);
+  noErrors(page);
+});
+
+test('online vertrekfout behoudt de verbinding en de rol', async page => {
+  const ids = await setupOnlineLeaveFixture(page, { failLeave: 'server onbereikbaar' });
+  await page.evaluate(() => onlineLeaveRoom());
+  const result = await page.evaluate(() => ({
+    active: onlineIsActive(),
+    channel: !!onlineChannel,
+    status: onlineStatus.textContent,
+    leaving: onlineLeaving,
+    host: onlineRoom && onlineRoom.host,
+    serverHost: window.__onlineLeaveState.room.host,
+    serverPlayers: window.__onlineLeaveState.players.length,
+    operations: window.__onlineLeaveState.operations.map(operation => operation.rpc)
+  }));
+  ok(result.active && result.channel, 'de client verliet de kamer ondanks de fout');
+  ok(result.host === ids.hostId && result.serverHost === ids.hostId && result.serverPlayers === 2, 'er is toch iets op de server veranderd');
+  ok(!result.leaving, 'het vertrek blijft als bezig staan, een nieuwe poging kan niet');
+  ok(/server onbereikbaar/.test(result.status), 'de foutmelding ontbreekt: ' + result.status);
+  eq(result.operations, ['leave_room'], 'er is niets anders aangeroepen');
+  noErrors(page);
+});
+
+test('online vertrek zonder de databasefunctie wijst naar het sql-bestand', async page => {
+  await page.evaluate(() => onlineShowError({ code: 'PGRST202', message: 'Could not find the function public.leave_room(p_code) in the schema cache' }));
+  const status = await text(page, '#onlineStatus');
+  ok(status.includes('supabase/online-leave-room.sql'), 'de melding wijst niet naar het sql-bestand: ' + status);
+  ok(status.includes('Could not find the function'), 'de oorspronkelijke databasefout ontbreekt: ' + status);
+  noErrors(page);
+});
+
+test('online permission denied wijst naar de Supabase-grantinstellingen', async page => {
+  await page.evaluate(() => onlineShowError({ code: '42501', message: 'permission denied for table rooms' }));
+  const status = await text(page, '#onlineStatus');
+  ok(status.includes('supabase/online-grants.sql'), 'de foutmelding wijst niet naar het grants-script: ' + status);
+  ok(status.includes('permission denied for table rooms'), 'de oorspronkelijke databasefout ontbreekt: ' + status);
+  noErrors(page);
+});
 
 // ---- Undo en auto-play ----
 test('stap terug tijdens auto-play stopt het auto-play en klopt met de kaarten', async page => {

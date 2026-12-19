@@ -244,6 +244,10 @@ function showCycleWarning(result){
 }
 
 document.getElementById('startBtn').addEventListener('click', () => {
+  if (typeof onlineIsActive === 'function' && onlineIsActive()){
+    onlineStartGame();
+    return;
+  }
   dealNewGame();
   const result = simulateOutcome(game.players, game.rules);
   if (result.outcome === 'cycle' || result.outcome === 'unknown'){
@@ -287,6 +291,10 @@ function startNextGame(){
 }
 
 document.getElementById('cycleProceedBtn').addEventListener('click', () => {
+  if (typeof onlineIsActive === 'function' && onlineIsActive()){
+    onlineStartGame();
+    return;
+  }
   launchGame();
 });
 

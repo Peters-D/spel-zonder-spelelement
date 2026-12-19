@@ -78,10 +78,14 @@ Dezelfde uitleg staat in het spel zelf, onder de knop **📖 Spelregels**.
 - **Cyclusdetectie:** het spel controleert vooraf en tijdens het spelen of een verdeling eindeloos doorgaat.
 - Tik op een speler om diens stapel te bekijken.
 - Statistieken: verloop van het aantal kaarten per speler, gewonnen rondes en battles.
+- **Online multiplayer:** maak een kamer, deel de code van vijf tekens en laat elke speler op een eigen apparaat anoniem meedoen. De host kiest de regels en seed en bepaalt het tempo; de andere apparaten volgen dezelfde spelstappen. Bij vertrek draagt de host de kamer over; vertrekt de laatste speler, dan wordt de kamer verwijderd. Online zijn terugzetten en doorspoelen uitgeschakeld.
 
 ## Lokaal openen
 
 Clone de repository en open `index.html` in een browser. Er is geen installatie of build-stap nodig.
+Online spelen vereist internet, anonieme Supabase-aanmelding en toegang tot Supabase Realtime; zonder kamer blijft het spel lokaal werken.
+Als Supabase `permission denied for table rooms` of `room_players` meldt, voer dan [`supabase/online-grants.sql`](supabase/online-grants.sql) uit in de SQL Editor van het Supabase-project. Deze SQL verleent de tabelrechten aan ingelogde (ook anonieme) gebruikers; RLS blijft actief en de bestaande policies moeten toegang beperken tot de juiste kamer en host.
+Om een kamer te verlaten is ook de functie `leave_room` nodig: voer [`supabase/online-leave-room.sql`](supabase/online-leave-room.sql) uit in de SQL Editor. Die draagt in één keer de host-rol over en verwijdert de speler uit de kamer; de RLS-regels laten een host zijn rol niet zelf aan een ander geven. Zonder de functie meldt het spel dat bij het verlaten van een kamer.
 
 ```bash
 git clone https://github.com/Peters-D/spel-zonder-spelelement.git

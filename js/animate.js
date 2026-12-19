@@ -23,6 +23,7 @@ const animOn = !(typeof matchMedia === 'function' && matchMedia('(prefers-reduce
 
 // Lopen er nu animaties mee? Niet als ze uit staan, de browser ze niet kan, of auto-play te snel gaat.
 function animActive(){
+  if (typeof onlineReplaying !== 'undefined' && onlineReplaying) return false;
   if (!animOn || !ANIM_SUPPORTED) return false;
   if (typeof autoPlayActive !== 'undefined' && autoPlayActive && autoPlaySpeed < ANIM_MIN_STEP) return false;
   return true;

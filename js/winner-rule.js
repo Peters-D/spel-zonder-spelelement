@@ -43,7 +43,7 @@ function applyWinnerRuleChoice(rule, on, byName, joint){
 
 // Onder de eindbanner: de winnaar zet één regel om. Na één keuze verdwijnen de knoppen. Namen komen alleen als gewone tekst
 // in de pagina. Wonnen er meer spelers samen, dan is winner { name: 'Anna en Bas', joint: true } en kiezen zij samen één regel.
-function showWinnerRuleChoice(winner){
+function showWinnerRuleChoice(winner, winnerIds){
   const banner = document.getElementById('endBanner');
   const box = document.createElement('div');
   box.className = 'winner-choice';
@@ -58,9 +58,19 @@ function showWinnerRuleChoice(winner){
   nextBtn.type = 'button';
   nextBtn.className = 'winner-next';
   nextBtn.textContent = 'Volgend spel ▶';
-  nextBtn.addEventListener('click', () => startNextGame());
+  nextBtn.addEventListener('click', () => {
+    if (typeof onlineIsActive === 'function' && onlineIsActive()) onlineStartNextGame();
+    else startNextGame();
+  });
   if (winnerChoiceDone){ // in dit spel is al gekozen (het einde is opnieuw bereikt na "stap terug")
     intro.textContent = winnerChoiceDone;
+    box.appendChild(nextBtn);
+    banner.appendChild(box);
+    return;
+  }
+  const canChooseOnline = typeof onlineCanChooseWinnerRule !== 'function' || onlineCanChooseWinnerRule(winnerIds || []);
+  if (!canChooseOnline){
+    intro.textContent = 'Wachten op de winnaar om één regel om te zetten voor het volgende spel.';
     box.appendChild(nextBtn);
     banner.appendChild(box);
     return;
@@ -89,6 +99,7 @@ function showWinnerRuleChoice(winner){
       if (done) return;
       done = true;
       applyWinnerRuleChoice(rule, !wasOn, winner.name, !!winner.joint);
+      if (typeof onlineWinnerRuleChosen === 'function') onlineWinnerRuleChosen(rule.id, !wasOn, winner.name);
       box.innerHTML = '';
       const result = document.createElement('p');
       result.textContent = rule.title + ' staat in het volgende spel ' + (wasOn ? 'uit' : 'aan') + ', gekozen door ' + winner.name + '.';
