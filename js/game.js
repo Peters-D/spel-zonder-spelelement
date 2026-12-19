@@ -19,8 +19,11 @@ function updateButtonLabel(){
   else if (phase === 'battle-revealed') playBtn.textContent = 'Bepaal winnaar';
   else if (phase === 'round-over') playBtn.textContent = 'Ruim tafel op';
   else if (phase === 'cleared') playBtn.textContent = 'Speel ronde';
-  playBtn.disabled = (phase === 'game-over' || phase === 'cycle-over');
-  fastForwardBtn.disabled = !(phase === 'idle' || phase === 'round-over' || phase === 'cleared');
+  const onlineActive = typeof onlineIsActive === 'function' && onlineIsActive();
+  const onlineHostCanAdvance = onlineActive && typeof onlineCanAdvance === 'function' && onlineCanAdvance();
+  playBtn.disabled = (phase === 'game-over' || phase === 'cycle-over') ||
+    (onlineActive && (!onlineHostCanAdvance || autoPlayActive));
+  fastForwardBtn.disabled = onlineActive || !(phase === 'idle' || phase === 'round-over' || phase === 'cleared');
   if (typeof updateUndoButton === 'function') updateUndoButton();
 }
 
@@ -244,11 +247,14 @@ function showEndBanner(title, sub, extraClass){
 function endGame(winner, jointWinners){
   if (winner){
     showEndBanner('★ ' + winner.name.toUpperCase() + ' WINT HET SPEL ★', 'Alle andere spelers hebben geen kaarten meer.');
-    showWinnerRuleChoice(winner); // de winnaar zet één regel om voor het volgende spel (winner-rule.js)
+    if (typeof onlineSetWinnerIds === 'function') onlineSetWinnerIds([winner.id]);
+    showWinnerRuleChoice(winner, [winner.id]); // de winnaar zet één regel om voor het volgende spel (winner-rule.js)
   } else if (jointWinners && jointWinners.length > 1){
     const names = formatNamesNL(jointWinners.map(p => p.name));
     showEndBanner('★ ' + names.toUpperCase() + ' WINNEN SAMEN ★', 'Zij vielen in dezelfde ronde af: niemand heeft nog kaarten.');
-    showWinnerRuleChoice({ name: names, joint: true });
+    const ids = jointWinners.map(p => p.id);
+    if (typeof onlineSetWinnerIds === 'function') onlineSetWinnerIds(ids);
+    showWinnerRuleChoice({ name: names, joint: true }, ids);
   } else showEndBanner('★ GELIJKSPEL ★', 'Niemand heeft nog kaarten.');
 }
 
@@ -258,6 +264,7 @@ function endCycleDetected(){
 }
 
 function advance(){
+  if (typeof onlineCanAdvance === 'function' && !onlineCanAdvance()) return;
   clearStamps(); // het stempel van de vorige stap blijft tot de volgende klik
   if (phase === 'idle') startRound();
   else if (phase === 'revealed') compareAndResolve();
@@ -265,6 +272,7 @@ function advance(){
   else if (phase === 'battle-revealed') compareAndResolve();
   else if (phase === 'round-over') clearBoard();
   else if (phase === 'cleared') startRound();
+  if (typeof onlineAfterAdvance === 'function') onlineAfterAdvance();
 }
 
 playBtn.addEventListener('click', advance);

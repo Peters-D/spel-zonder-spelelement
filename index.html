@@ -27,6 +27,24 @@
 
   <!-- SETUP -->
   <div class="setup" id="setup">
+    <section class="online-panel" aria-labelledby="onlineTitle">
+      <h2 id="onlineTitle">Online multiplayer</h2>
+      <div class="online-join-fields">
+        <label for="onlineName">Jouw naam</label>
+        <input id="onlineName" type="text" maxlength="14" autocomplete="nickname" placeholder="Maximaal 14 tekens">
+        <label for="onlineCode">Kamercode</label>
+        <input id="onlineCode" type="text" maxlength="5" autocomplete="off" placeholder="ABCDE" autocapitalize="characters">
+      </div>
+      <div class="online-actions">
+        <button type="button" id="onlineCreateBtn">Maak kamer</button>
+        <button type="button" id="onlineJoinBtn">Doe mee</button>
+        <button type="button" id="onlineLeaveBtn" class="hidden">Verlaat kamer</button>
+      </div>
+      <p class="online-status" id="onlineStatus" role="status" aria-live="polite"></p>
+      <p class="online-room-code hidden" id="onlineRoomCode"></p>
+      <button type="button" class="online-retry hidden" id="onlineRetryBtn">Opnieuw synchroniseren</button>
+      <ul class="online-roster" id="onlineRoster" aria-label="Spelers in de kamer"></ul>
+    </section>
     <h2>Aantal spelers</h2>
     <div class="count-grid" id="countGrid"></div>
     <h2>Namen (mag je leeg laten)</h2>
@@ -191,5 +209,8 @@
 <script src="js/rule-prompt.js"></script>
 <script src="js/custom-rules-ui.js"></script>
 <script src="js/rule-builder-ui.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.0/dist/umd/supabase.js"></script>
+<script defer src="js/config.js"></script>
+<script defer src="js/online.js"></script>
 </body>
 </html>

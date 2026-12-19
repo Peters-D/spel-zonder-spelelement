@@ -11,7 +11,7 @@ let undoStack = [];
 const undoBtn = document.getElementById('undoBtn');
 
 function updateUndoButton(){
-  undoBtn.disabled = undoStack.length === 0;
+  undoBtn.disabled = undoStack.length === 0 || (typeof onlineIsActive === 'function' && onlineIsActive());
 }
 
 function undoReset(){
@@ -33,6 +33,10 @@ function undoPush(){
 }
 
 function undoStep(){
+  if (typeof onlineIsActive === 'function' && onlineIsActive()){
+    onlineSetStatus('Stap terug is uitgeschakeld tijdens online spelen.');
+    return;
+  }
   const snap = undoStack.pop();
   if (!snap) return;
   stopAutoPlay();

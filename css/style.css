@@ -34,6 +34,35 @@ h1{
   font-size:12px; letter-spacing:0.12em; text-transform:uppercase;
   color: var(--paper-dim); margin:0 0 14px;
 }
+.online-panel{
+  border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:22px;
+  background:var(--olive-dark);
+}
+.online-panel h2{ margin-bottom:10px; }
+.online-join-fields{ display:grid; grid-template-columns:1fr; gap:6px; }
+.online-join-fields label{ color:var(--paper-dim); font-size:12px; }
+.online-join-fields input{
+  width:100%; margin-bottom:6px; background:var(--olive); border:1px solid var(--line);
+  border-radius:8px; color:var(--paper); padding:9px 10px; font:13px 'Inter',sans-serif;
+}
+#onlineCode{ text-transform:uppercase; letter-spacing:.12em; }
+.online-actions{ display:flex; flex-wrap:wrap; gap:8px; }
+.online-actions button{
+  flex:1; min-width:105px; border:1px solid var(--line); border-radius:8px;
+  background:var(--olive); color:var(--paper); padding:9px 10px; cursor:pointer;
+}
+.online-actions button:disabled{ opacity:.5; cursor:default; }
+.online-retry{
+  margin-top:8px; border:1px solid var(--line); border-radius:8px;
+  background:var(--olive); color:var(--paper); padding:7px 10px; cursor:pointer;
+}
+.online-status{ min-height:0; margin:9px 0 0; color:var(--paper-dim); font-size:12px; }
+.online-status:empty{ display:none; }
+.online-status.is-error{ color:var(--red); }
+.online-room-code{ margin:10px 0 0; color:var(--brass); font-weight:700; letter-spacing:.12em; }
+.online-roster{ list-style:none; margin:9px 0 0; padding:0; font-size:13px; }
+.online-roster li{ padding:3px 0; }
+.start-btn:disabled{ opacity:.55; cursor:default; }
 .count-grid{
   display:grid; grid-template-columns: repeat(4,1fr); gap:8px; margin-bottom:18px;
 }

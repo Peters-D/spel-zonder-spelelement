@@ -78,10 +78,12 @@ Dezelfde uitleg staat in het spel zelf, onder de knop **📖 Spelregels**.
 - **Cyclusdetectie:** het spel controleert vooraf en tijdens het spelen of een verdeling eindeloos doorgaat.
 - Tik op een speler om diens stapel te bekijken.
 - Statistieken: verloop van het aantal kaarten per speler, gewonnen rondes en battles.
+- **Online multiplayer:** maak een kamer, deel de code van vijf tekens en laat elke speler op een eigen apparaat anoniem meedoen. De host kiest de regels en seed en bepaalt het tempo; de andere apparaten volgen dezelfde spelstappen. Online zijn terugzetten en doorspoelen uitgeschakeld.
 
 ## Lokaal openen
 
 Clone de repository en open `index.html` in een browser. Er is geen installatie of build-stap nodig.
+Online spelen vereist internet, anonieme Supabase-aanmelding en toegang tot Supabase Realtime; zonder kamer blijft het spel lokaal werken.
 
 ```bash
 git clone https://github.com/Peters-D/spel-zonder-spelelement.git
