@@ -8,6 +8,9 @@
 --   3. supabase/online-leave-room.sql  (de functie leave_room)
 -- De gegevenslaag voor spelen in een groep (supabase/gegevenslaag.sql) is los hiervan.
 --
+-- Terugdraaien (alleen op een nieuw project of een proef; op het echte project niet doen, dit gooit alle kamers weg):
+--   drop table public.room_players, public.rooms;   -- de tabellen verdwijnen daarbij ook uit de realtime-publicatie
+--
 -- Let op (zie docs/multiplayer.md, "Bekende beperkingen"): room_players heeft geen update-regel en geen unieke (room, seat), en de
 -- stoel (seat) heeft hier geen grenzen; de client controleert dat. Dit bestand legt het zo vast als het is; verbeteringen horen in een
 -- eigen wijziging.
