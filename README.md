@@ -2,6 +2,14 @@
 
 Een kaartspel in de stijl van "oorlogje" voor 2 tot 8 spelers, in de browser. Spelers maken geen keuzes: zodra de kaarten gedeeld zijn, ligt de uitkomst vast. Vandaar de naam.
 
+## Dit repository in het kort
+
+- **Wat:** een kaartspel voor 2 tot 8 spelers in de browser, met een regelsysteem waarmee spelers zelf regels kunnen toevoegen, en een online-modus (Supabase). Gewone JavaScript, HTML en CSS: geen build-stap en geen framework.
+- **Waar het draait:** de site staat op https://spel-zonder-spelelement.vercel.app (Vercel). De database voor online spelen staat bij Supabase. Zie [Hoe het draait](#hoe-het-draait).
+- **Werken aan dit project:** lees [AGENTS.md](AGENTS.md) (voor AI's en mensen: de harde afspraken) en [CONTRIBUTING.md](CONTRIBUTING.md) (werkwijze, pull requests en reviews).
+- **Online spelen:** hoe het nu werkt, de bekende beperkingen en het plan voor de herbouw staan in [docs/multiplayer.md](docs/multiplayer.md).
+- **Spelregels en regelsysteem:** hieronder. Het regel-gedeelte van dit bestand wordt automatisch gemaakt.
+
 <!-- REGELS:BEGIN -->
 <!-- Dit deel is automatisch gemaakt uit js/rules.js met `node tools/build-readme.js`. Niet met de hand aanpassen. -->
 
@@ -78,18 +86,43 @@ Dezelfde uitleg staat in het spel zelf, onder de knop **📖 Spelregels**.
 - **Cyclusdetectie:** het spel controleert vooraf en tijdens het spelen of een verdeling eindeloos doorgaat.
 - Tik op een speler om diens stapel te bekijken.
 - Statistieken: verloop van het aantal kaarten per speler, gewonnen rondes en battles.
-- **Online multiplayer:** maak een kamer, deel de code van vijf tekens en laat elke speler op een eigen apparaat anoniem meedoen. De host kiest de regels en seed en bepaalt het tempo; de andere apparaten volgen dezelfde spelstappen. Bij vertrek draagt de host de kamer over; vertrekt de laatste speler, dan wordt de kamer verwijderd. Online zijn terugzetten en doorspoelen uitgeschakeld.
+- **Online multiplayer:** maak een kamer, deel de code van vijf tekens en laat elke speler op een eigen apparaat anoniem meedoen. De host kiest de regels en seed en bepaalt het tempo; de andere apparaten volgen dezelfde spelstappen. Bij vertrek draagt de host de kamer over; vertrekt de laatste speler, dan wordt de kamer verwijderd. Online zijn terugzetten en doorspoelen uitgeschakeld. Let op: een speler die midden in een lopend spel vertrekt, kan problemen geven (zie [docs/multiplayer.md](docs/multiplayer.md)). Het online model wordt herbouwd.
+
+## Hoe het draait
+
+| Onderdeel | Waarvoor | Waar |
+|---|---|---|
+| **Vercel** | De site zelf: statische bestanden, zonder build. Elke merge naar `main` zet de nieuwe versie vanzelf live, en elke pull request krijgt een eigen preview (een link in de PR). | Vercel-project `spel-zonder-spelelement`, domein `spel-zonder-spelelement.vercel.app`. |
+| **Supabase** | Alleen voor online spelen: een Postgres-database (kamers en spelers), anonieme aanmelding en Realtime. Zonder kamer werkt het spel gewoon lokaal. | Project `cdoylfnwkmtgpcttxjin` (eu-west-1). De URL en de publieke sleutel staan in `js/config.js`. |
+| **GitHub** | De code, pull requests en reviews. GitHub Actions draait de controles: `CI` (syntaxcontrole, rooktest, README-controle) en `Browsertests` (Playwright, niet verplicht). Dependabot houdt de gebruikte actions bij. | Deze repository. |
+
+Goed om te weten:
+- De sleutel in `js/config.js` begint met `sb_publishable_`: die is bedoeld om openbaar te zijn. De beveiliging zit in de regels (RLS) van de database, niet in het geheimhouden van de sleutel. Zet er nooit een geheime sleutel (`service_role`) neer.
+- De `supabase-js`-bibliotheek komt van een CDN (jsdelivr, vaste versie, zonder controlesom). Dat is de enige externe code die de pagina laadt, naast de lettertypes van Google.
+- Vercel heeft *Vercel Authentication* aan voor uitrollen die geen eigen domein hebben. Of de productie-URL zonder Vercel-account opent, is niet gecontroleerd: test dat in een privévenster.
+- GitHub Pages bouwt de site ook nog (`https://peters-d.github.io/spel-zonder-spelelement/`). Of die kopie blijft bestaan, is nog niet besloten.
+
+## Kaart van de bestanden
+
+De scripts zijn gewone scripts (geen modules) en worden geladen in de volgorde van `index.html`. Die volgorde telt: `js/rules.js` compileert de regels al bij het laden.
+
+| Wat | Bestanden |
+|---|---|
+| **Spelkern** (geen scherm) | `js/engine.js` voert de regels uit; `js/cards.js` kaarten en de seed-generator; `js/simulation.js` cyclusdetectie en doorspoelen. Het spel is na het delen volledig deterministisch. |
+| **Spelverloop en scherm** | `js/setup.js` instelscherm; `js/game.js` fases en klikken; `js/render.js` tafel; `js/animate.js` animaties; `js/controls.js` auto-play en doorspoelen; `js/undo.js` stap terug; `js/stats.js` statistieken; `js/rulebook.js` regelboek; `js/theme.js` en `css/` thema's. |
+| **Regels** | `js/rules.js` de catalogus; `js/rule-dsl.js` controleert en compileert een regelbeschrijving (`logic`); `js/rule-registry.js` en `js/blocks-*.js` de bouwstenen; `js/rule-text.js` zinnen; `js/rule-builder*.js` de regelbouwer; `js/rule-prompt.js` de uitleg voor een taalmodel; `js/custom-rules*.js` eigen regels; `js/winner-rule.js` de winnaar zet een regel om. |
+| **Online** | `js/online.js` de synchronisatielaag; `js/config.js` Supabase-URL en publieke sleutel; `supabase/` de SQL (zie [docs/multiplayer.md](docs/multiplayer.md)). |
+| **Tests en gereedschap** | `tests/` rooktest, vangnet voor de regels en browsertests; `tools/build-readme.js` maakt het regel-gedeelte van dit bestand; `.github/` workflows en het PR-sjabloon. |
 
 ## Lokaal openen
 
 Clone de repository en open `index.html` in een browser. Er is geen installatie of build-stap nodig.
-Online spelen vereist internet, anonieme Supabase-aanmelding en toegang tot Supabase Realtime; zonder kamer blijft het spel lokaal werken.
-Als Supabase `permission denied for table rooms` of `room_players` meldt, voer dan [`supabase/online-grants.sql`](supabase/online-grants.sql) uit in de SQL Editor van het Supabase-project. Deze SQL verleent de tabelrechten aan ingelogde (ook anonieme) gebruikers; RLS blijft actief en de bestaande policies moeten toegang beperken tot de juiste kamer en host.
-Om een kamer te verlaten is ook de functie `leave_room` nodig: voer [`supabase/online-leave-room.sql`](supabase/online-leave-room.sql) uit in de SQL Editor. Die draagt in één keer de host-rol over en verwijdert de speler uit de kamer; de RLS-regels laten een host zijn rol niet zelf aan een ander geven. Zonder de functie meldt het spel dat bij het verlaten van een kamer.
 
 ```bash
 git clone https://github.com/Peters-D/spel-zonder-spelelement.git
 ```
+
+Online spelen vraagt internet en een Supabase-project met anonieme aanmelding aan; zonder kamer blijft het spel lokaal werken. Zie [Online spelen en Supabase](#online-spelen-en-supabase).
 
 ## Een nieuwe regel toevoegen
 
@@ -134,9 +167,22 @@ Een nieuw thema toevoegen:
 2. Voeg het thema toe aan `THEMES` in `js/theme.js` (id, naam en icoon), dan komt het in het menu.
 3. Draai `node tests/smoke.js`. De test controleert dat een thema geen variabele vergeet, dat er buiten `themes.css` geen vaste kleuren staan en dat `THEMES` en de CSS overeenkomen.
 
-## Online spelen
+## Online spelen en Supabase
 
-Speel het spel online: https://peters-d.github.io/spel-zonder-spelelement/
+Online spelen gebruikt een Supabase-project. In het project moeten staan:
+- **Aanmelden:** *Allow anonymous sign-ins* staat aan (Authentication in het dashboard). Spelers doen anoniem mee; er zijn geen e-mailaccounts.
+- **Tabellen `rooms` en `room_players`** met RLS. De opzet staat beschreven in [docs/multiplayer.md](docs/multiplayer.md). De SQL om de tabellen aan te maken staat nog niet in de repository.
+- **Realtime** aan voor die twee tabellen.
+- **Rechten:** als Supabase `permission denied for table rooms` of `room_players` meldt, voer dan [`supabase/online-grants.sql`](supabase/online-grants.sql) uit in de SQL Editor. Dat verleent de tabelrechten aan ingelogde (ook anonieme) gebruikers; de RLS-regels bepalen wat ze mogen.
+- **De functie `leave_room`:** voer [`supabase/online-leave-room.sql`](supabase/online-leave-room.sql) uit. Die draagt in één keer de host-rol over en verwijdert de speler uit de kamer, wat met losse updates niet kan. Zonder de functie meldt het spel dat bij het verlaten van een kamer.
+
+Wil je een eigen project gebruiken, zet dan de URL en de publieke sleutel in `js/config.js`.
+
+**Ontwerp, nog niet toegepast:** [`supabase/gegevenslaag.sql`](supabase/gegevenslaag.sql) beschrijft de gegevenslaag voor spelen in een vaste groep (groepen, leden, spellen, uitslagen en een logboek van regelwijzigingen), met een proef in [`supabase/gegevenslaag-test.sql`](supabase/gegevenslaag-test.sql). Het spel gebruikt die laag nog niet.
+
+## Werken aan dit project
+
+Lees [AGENTS.md](AGENTS.md) en [CONTRIBUTING.md](CONTRIBUTING.md) voordat je iets wijzigt, ook als je een AI-assistent gebruikt.
 
 ## Licentie
 
