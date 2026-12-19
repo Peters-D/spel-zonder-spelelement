@@ -11,7 +11,7 @@ let undoStack = [];
 const undoBtn = document.getElementById('undoBtn');
 
 function updateUndoButton(){
-  undoBtn.disabled = undoStack.length === 0 || (typeof onlineIsActive === 'function' && onlineIsActive());
+  undoBtn.disabled = undoStack.length === 0 || (typeof onlineIsActive === 'function' && onlineIsActive()) || (typeof groupsIsActive === 'function' && groupsIsActive());
 }
 
 function undoReset(){
@@ -37,6 +37,7 @@ function undoStep(){
     onlineSetStatus('Stap terug is uitgeschakeld tijdens online spelen.');
     return;
   }
+  if (typeof groupsIsActive === 'function' && groupsIsActive()) return; // in een groepsspel kan een stap niet terug
   const snap = undoStack.pop();
   if (!snap) return;
   stopAutoPlay();

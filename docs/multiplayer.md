@@ -78,7 +78,7 @@ De database (de gegevenslaag) staat er sinds 19 december 2026; de rest is alleen
 ## 7. Mogelijke volgorde van werk
 1. Gegevens en identiteit: de gegevenslaag is toegepast; nog te doen: de tabellen van het huidige model vastleggen als SQL.
 2. Kamer en lobby via functies: aanmaken, meedoen, starten, vertrekken.
-3. Spelen over meerdere dagen: de teller per speler, inhalen, "wacht op …". Het rekenwerk (`js/steps.js`, met tests in de rooktest) staat er al; het is nog niet aangesloten op `js/online.js` en de database.
+3. Spelen over meerdere dagen: de teller per speler, inhalen, "wacht op …". Het rekenwerk (`js/steps.js`) en een eerste aansluiting op de gegevenslaag (`js/groups.js`, alleen zichtbaar met `#groepen` achter het adres) staan er, met tests in de rooktest op een nagebootste database. Nog niet gedaan: de uitslag opslaan (`finish_game`), de regelkeuze van de winnaar (`choose_rule`), een volgend spel in de groep, vertrekken, en een proef met twee echte apparaten.
 4. Spel afronden: de regelkeuze van de winnaar, het volgende spel, de uitslag naar het archief.
 5. Archief: ranglijst en jaaroverzicht, met export en een back-up.
 

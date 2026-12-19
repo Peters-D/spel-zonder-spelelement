@@ -45,6 +45,30 @@
       <button type="button" class="online-retry hidden" id="onlineRetryBtn">Opnieuw synchroniseren</button>
       <ul class="online-roster" id="onlineRoster" aria-label="Spelers in de kamer"></ul>
     </section>
+    <section class="online-panel hidden" id="groupsPanel" aria-labelledby="groupsTitle">
+      <h2 id="groupsTitle">Groep (test)</h2>
+      <div class="online-join-fields">
+        <label for="groupsName">Jouw naam</label>
+        <input id="groupsName" type="text" maxlength="14" autocomplete="nickname" placeholder="Maximaal 14 tekens">
+        <label for="groupsGroupName">Naam van een nieuwe groep</label>
+        <input id="groupsGroupName" type="text" maxlength="40" autocomplete="off">
+        <label for="groupsCode">Groepscode</label>
+        <input id="groupsCode" type="text" maxlength="5" autocomplete="off" placeholder="ABCDE" autocapitalize="characters">
+        <label for="groupsClaim">Koppelcode (alleen als de eigenaar je heeft losgekoppeld)</label>
+        <input id="groupsClaim" type="text" maxlength="6" autocomplete="off" autocapitalize="characters">
+      </div>
+      <div class="online-actions">
+        <button type="button" id="groupsCreateBtn">Maak groep</button>
+        <button type="button" id="groupsJoinBtn">Doe mee met groep</button>
+        <button type="button" id="groupsNewGameBtn">Nieuw spel</button>
+        <button type="button" id="groupsJoinGameBtn">Doe mee met het spel</button>
+        <button type="button" id="groupsStartGameBtn">Start het spel</button>
+      </div>
+      <p class="online-status" id="groupsStatus" role="status" aria-live="polite"></p>
+      <p class="online-room-code hidden" id="groupsCodeLine"></p>
+      <button type="button" class="online-retry hidden" id="groupsRetryBtn">Opnieuw synchroniseren</button>
+      <ul class="online-roster" id="groupsRoster" aria-label="Spelers in het spel"></ul>
+    </section>
     <h2>Aantal spelers</h2>
     <div class="count-grid" id="countGrid"></div>
     <h2>Namen (mag je leeg laten)</h2>
@@ -214,5 +238,6 @@
 <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.0/dist/umd/supabase.js"></script>
 <script defer src="js/config.js"></script>
 <script defer src="js/online.js"></script>
+<script defer src="js/groups.js"></script>
 </body>
 </html>

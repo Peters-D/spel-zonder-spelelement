@@ -21,9 +21,11 @@ function updateButtonLabel(){
   else if (phase === 'cleared') playBtn.textContent = 'Speel ronde';
   const onlineActive = typeof onlineIsActive === 'function' && onlineIsActive();
   const onlineHostCanAdvance = onlineActive && typeof onlineCanAdvance === 'function' && onlineCanAdvance();
+  const groupsActive = typeof groupsIsActive === 'function' && groupsIsActive();
   playBtn.disabled = (phase === 'game-over' || phase === 'cycle-over') ||
-    (onlineActive && (!onlineHostCanAdvance || autoPlayActive));
-  fastForwardBtn.disabled = onlineActive || !(phase === 'idle' || phase === 'round-over' || phase === 'cleared');
+    (onlineActive && (!onlineHostCanAdvance || autoPlayActive)) ||
+    (groupsActive && (!groupsCanAdvance() || autoPlayActive));
+  fastForwardBtn.disabled = onlineActive || groupsActive || !(phase === 'idle' || phase === 'round-over' || phase === 'cleared');
   if (typeof updateUndoButton === 'function') updateUndoButton();
 }
 
@@ -265,6 +267,7 @@ function endCycleDetected(){
 
 function advance(){
   if (typeof onlineCanAdvance === 'function' && !onlineCanAdvance()) return;
+  if (typeof groupsCanAdvance === 'function' && !groupsCanAdvance()) return;
   clearStamps(); // het stempel van de vorige stap blijft tot de volgende klik
   if (phase === 'idle') startRound();
   else if (phase === 'revealed') compareAndResolve();
@@ -273,6 +276,7 @@ function advance(){
   else if (phase === 'round-over') clearBoard();
   else if (phase === 'cleared') startRound();
   if (typeof onlineAfterAdvance === 'function') onlineAfterAdvance();
+  if (typeof groupsAfterAdvance === 'function') groupsAfterAdvance();
 }
 
 playBtn.addEventListener('click', advance);
