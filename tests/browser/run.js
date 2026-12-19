@@ -47,8 +47,166 @@ const noErrors = page => eq(page.errors, [], 'fouten in de pagina');
 const text = (page, sel) => page.textContent(sel).then(t => t.trim());
 const hScroll = page => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
+async function setupOnlineLeaveFixture(page, { host = true, failDelete = false, singlePlayer = false } = {}){
+  return page.evaluate(({ host, failDelete, singlePlayer }) => {
+    const hostId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const guestId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const me = host ? hostId : guestId;
+    const room = {
+      code: 'A1BCD', host: hostId, phase: 'playing', step: 0,
+      created_at: '2026-01-01T00:00:00.000Z',
+      settings: {
+        names: ['Host', 'Gast'], rules: DEFAULT_RULES, ownRules: [],
+        seed: 'test-seed', winnerRules: {}, generation: 0, winnerChoice: null
+      }
+    };
+    const state = {
+      room,
+      players: [
+        { room: room.code, user_id: hostId, name: 'Host', seat: 0, joined_at: room.created_at },
+        ...(!singlePlayer ? [{ room: room.code, user_id: guestId, name: 'Gast', seat: 1, joined_at: room.created_at }] : [])
+      ],
+      operations: [],
+      failDelete,
+      channelRemoved: false
+    };
+    onlineRoom = Object.assign({}, room);
+    onlineUser = { id: me };
+    onlinePlayers = state.players.slice();
+    onlineChannel = {};
+    onlineStarted = true;
+    onlineGeneration = 0;
+    onlineLocalStep = 0;
+    game = dealGame(room.settings.names, room.settings.rules, room.settings.seed);
+    launchGame();
+    onlineRender();
+    onlineClientInstance = {
+      removeChannel(){ state.channelRemoved = true; },
+      from(table){
+        let action = 'select', values = null;
+        const filters = [];
+        const query = {
+          select(){ return query; },
+          update(next){ action = 'update'; values = next; return query; },
+          delete(){ action = 'delete'; return query; },
+          eq(key, value){ filters.push([key, value]); return query; },
+          single(){ return query; },
+          then(resolve, reject){
+            state.operations.push({ table, action, values, filters: filters.slice() });
+            let result;
+            if (table === 'rooms' && action === 'update'){
+              const oldHost = filters.find(filter => filter[0] === 'host');
+              if (!state.room || state.room.code !== filters.find(filter => filter[0] === 'code')[1] ||
+                  (oldHost && state.room.host !== oldHost[1])){
+                result = { data: null, error: { message: 'room update matched no row' } };
+              } else {
+                state.room = Object.assign({}, state.room, values);
+                result = { data: Object.assign({}, state.room), error: null };
+              }
+            } else if (table === 'rooms' && action === 'delete'){
+              state.room = null;
+              state.players = [];
+              result = { data: { code: 'A1BCD' }, error: null };
+            } else if (table === 'room_players' && action === 'delete'){
+              if (state.failDelete) result = { data: null, error: { message: 'membership delete denied' } };
+              else {
+                const userFilter = filters.find(filter => filter[0] === 'user_id');
+                const i = state.players.findIndex(player => player.user_id === userFilter[1]);
+                if (i < 0) result = { data: null, error: { message: 'membership missing' } };
+                else {
+                  const [removed] = state.players.splice(i, 1);
+                  result = { data: { user_id: removed.user_id }, error: null };
+                }
+              }
+            } else if (table === 'room_players'){
+              const roomFilter = filters.find(filter => filter[0] === 'room');
+              result = { data: state.players.filter(player => player.room === roomFilter[1]).map(player => Object.assign({}, player)), error: null };
+            } else result = { data: null, error: { message: 'unexpected database operation' } };
+            return Promise.resolve(result).then(resolve, reject);
+          }
+        };
+        return query;
+      }
+    };
+    window.__onlineLeaveState = state;
+    return { hostId, guestId };
+  }, { host, failDelete, singlePlayer });
+}
+
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
+
+// ---- Online kamer verlaten ----
+test('online gast verwijdert zijn lidmaatschap voor het verbreken van de verbinding', async page => {
+  const ids = await setupOnlineLeaveFixture(page, { host: false });
+  await page.evaluate(() => onlineLeaveRoom());
+  const result = await page.evaluate(() => ({
+    active: onlineIsActive(),
+    channel: onlineChannel,
+    roster: onlinePlayers.map(player => player.user_id),
+    localCode: localStorage.getItem(ONLINE_ROOM_KEY),
+    serverPlayers: window.__onlineLeaveState.players.map(player => player.user_id),
+    operations: window.__onlineLeaveState.operations.map(operation => operation.table + '.' + operation.action)
+  }));
+  ok(!result.active && result.channel === null && result.localCode === null, 'de gast bleef lokaal verbonden na vertrek');
+  ok(!result.roster.includes(ids.guestId) && !result.serverPlayers.includes(ids.guestId), 'de gast staat nog in de spelerslijst');
+  eq(result.operations, ['room_players.delete'], 'databasevolgorde bij gast vertrek');
+  noErrors(page);
+});
+
+test('online host draagt eigenaarschap over tijdens een lopend spel en verwijdert daarna zichzelf', async page => {
+  const ids = await setupOnlineLeaveFixture(page);
+  const leaveButtonVisible = await page.isVisible('#onlineLeaveGameBtn');
+  await page.click('#onlineLeaveGameBtn');
+  await page.waitForFunction(() => !onlineIsActive());
+  const result = await page.evaluate(() => ({
+    active: onlineIsActive(),
+    host: window.__onlineLeaveState.room.host,
+    operations: window.__onlineLeaveState.operations.map(operation => operation.table + '.' + operation.action),
+    players: onlinePlayers.map(player => player.user_id),
+    serverPlayers: window.__onlineLeaveState.players.map(player => player.user_id)
+  }));
+  ok(!result.active, 'de host bleef lokaal verbonden na vertrek');
+  ok(result.host === ids.guestId, 'hosteigenaarschap is niet overgedragen aan de overblijvende speler');
+  ok(!result.players.includes(ids.hostId) && !result.serverPlayers.includes(ids.hostId), 'de vertrokken host staat nog in de spelerslijst');
+  eq(result.operations, ['rooms.update', 'room_players.delete'], 'databasevolgorde bij host vertrek');
+  ok(leaveButtonVisible, 'de host kon vanuit het actieve spel niet vertrekken');
+  noErrors(page);
+});
+
+test('online host verwijdert de kamer als er niemand overblijft', async page => {
+  await setupOnlineLeaveFixture(page, { singlePlayer: true });
+  await page.evaluate(() => onlineLeaveRoom());
+  const result = await page.evaluate(() => ({
+    active: onlineIsActive(),
+    room: window.__onlineLeaveState.room,
+    players: window.__onlineLeaveState.players,
+    operations: window.__onlineLeaveState.operations.map(operation => operation.table + '.' + operation.action)
+  }));
+  ok(!result.active && result.room === null && result.players.length === 0, 'de lege kamer is niet beëindigd');
+  eq(result.operations, ['rooms.delete'], 'databaseoperatie bij vertrek van de laatste host');
+  noErrors(page);
+});
+
+test('online vertrekfout behoudt de verbinding en draait hostoverdracht terug', async page => {
+  await setupOnlineLeaveFixture(page, { failDelete: true });
+  await page.evaluate(() => onlineLeaveRoom());
+  const result = await page.evaluate(() => ({
+    active: onlineIsActive(),
+    host: onlineRoom && onlineRoom.host,
+    currentUser: onlineUser && onlineUser.id,
+    channel: !!onlineChannel,
+    status: onlineStatus.textContent,
+    retryHost: onlineClientInstance && onlineRoom ? onlineRoom.host === onlineUser.id : false,
+    serverHost: window.__onlineLeaveState.room.host,
+    operations: window.__onlineLeaveState.operations.map(operation => operation.table + '.' + operation.action)
+  }));
+  ok(result.active && result.channel && result.retryHost, 'de client bleef niet in de kamer met hostrechten');
+  ok(result.serverHost === result.currentUser, 'hosteigenaarschap is niet teruggezet na een fout');
+  eq(result.operations, ['rooms.update', 'room_players.delete', 'room_players.select', 'rooms.update'], 'host rollback operaties');
+  ok(/membership delete denied/.test(result.status), 'de foutmelding ontbreekt: ' + result.status);
+  noErrors(page);
+});
 
 // ---- Undo en auto-play ----
 test('stap terug tijdens auto-play stopt het auto-play en klopt met de kaarten', async page => {

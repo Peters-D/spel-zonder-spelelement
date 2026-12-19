@@ -15,6 +15,7 @@ let onlineWinnerIds = [];
 let onlineGeneration = -1;
 let onlineWinnerChoiceMade = false;
 let onlineWinnerChoicePending = false;
+let onlineLeaving = false;
 const ONLINE_ROOM_KEY = 'spelzonderspelelement.online-room';
 const ONLINE_CODE_PATTERN = /^[A-Z0-9]{5}$/;
 const ONLINE_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -25,6 +26,7 @@ const onlineRoster = document.getElementById('onlineRoster');
 const onlineCreateBtn = document.getElementById('onlineCreateBtn');
 const onlineJoinBtn = document.getElementById('onlineJoinBtn');
 const onlineLeaveBtn = document.getElementById('onlineLeaveBtn');
+const onlineLeaveGameBtn = document.getElementById('onlineLeaveGameBtn');
 const onlineRetryBtn = document.getElementById('onlineRetryBtn');
 
 function onlineSetStatus(text, isError){
@@ -239,6 +241,7 @@ function onlineRender(){
   onlineCodeDisplay.textContent = onlineRoom ? 'Kamercode: ' + onlineRoom.code : '';
   onlineRetryBtn.classList.toggle('hidden', !onlineWriteFailed);
   onlineLeaveBtn.classList.toggle('hidden', !onlineRoom);
+  onlineLeaveGameBtn.classList.toggle('hidden', !onlineRoom);
   onlineCreateBtn.disabled = !!onlineRoom;
   onlineJoinBtn.disabled = !!onlineRoom;
   onlineRoster.textContent = '';
@@ -329,7 +332,8 @@ async function onlineRefreshPlayers(){
 
 function onlineReceiveRoom(row){
   if (!onlineValidRoom(row)) throw new Error('De ontvangen kamerstand is ongeldig.');
-  if (onlineRoom && (row.code !== onlineRoom.code || row.host !== onlineRoom.host)) throw new Error('De host of kamercode is onverwacht gewijzigd.');
+  if (onlineRoom && row.code !== onlineRoom.code) throw new Error('De kamercode is onverwacht gewijzigd.');
+  if (!onlinePlayers.some(player => player.user_id === row.host)) throw new Error('De host staat niet in de spelerslijst van de kamer.');
   onlineRoom = row;
   onlineRender();
   if (row.phase === 'playing'){
@@ -631,6 +635,7 @@ async function onlineJoinRoom(){
 }
 
 function onlineDisconnect(message){
+  if (typeof autoPlayActive !== 'undefined' && autoPlayActive) stopAutoPlay();
   onlineClearChannel();
   onlineRoom = null;
   onlineUser = null;
@@ -644,13 +649,85 @@ function onlineDisconnect(message){
   onlineSetStatus(message, true);
 }
 
-function onlineLeaveRoom(){
-  onlineDisconnect('Je hebt de kamer verlaten. Het lokale spel werkt weer normaal.');
+async function onlineDeleteMembership(code, userId){
+  const { data, error } = await onlineClient().from('room_players').delete()
+    .eq('room', code).eq('user_id', userId).select('user_id').single();
+  if (error) throw error;
+  if (!data || data.user_id !== userId) throw new Error('De server heeft het vertrek niet bevestigd.');
+}
+
+async function onlineLeaveRoom(){
+  if (!onlineRoom || !onlineUser || onlineLeaving) return;
+  onlineLeaving = true;
+  const room = onlineRoom;
+  const user = onlineUser;
+  const host = room.host === user.id;
+  let successor = null;
+  let hostTransferred = false;
+  onlineSetStatus('Kamer verlaten…');
+  try {
+    if (host){
+      successor = onlinePlayers.find(player => player.user_id !== user.id) || null;
+      if (successor){
+        const { data, error } = await onlineClient().from('rooms').update({ host: successor.user_id })
+          .eq('code', room.code).eq('host', user.id).select('*').single();
+        if (error) throw error;
+        if (!onlineValidRoom(data) || data.host !== successor.user_id) throw new Error('De hostoverdracht is niet bevestigd.');
+        hostTransferred = true;
+        onlineReceiveRoom(data);
+      } else {
+        const { data, error } = await onlineClient().from('rooms').delete()
+          .eq('code', room.code).eq('host', user.id).select('code').single();
+        if (error) throw error;
+        if (!data || data.code !== room.code) throw new Error('De verwijdering van de lege kamer is niet bevestigd.');
+        onlineDisconnect('De kamer is verwijderd.');
+        return;
+      }
+    }
+
+    try {
+      await onlineDeleteMembership(room.code, user.id);
+    } catch (deleteError){
+      const currentPlayers = await onlineFetchPlayers(room.code);
+      if (!currentPlayers.some(player => player.user_id === user.id)){
+        onlineDisconnect('Je hebt de kamer verlaten. Het lokale spel werkt weer normaal.');
+        return;
+      }
+      if (hostTransferred){
+        try {
+          const { data, error } = await onlineClient().from('rooms').update({ host: user.id })
+            .eq('code', room.code).eq('host', successor.user_id).select('*').single();
+          if (error) throw error;
+          if (!onlineValidRoom(data) || data.host !== user.id) throw new Error('De hostoverdracht kon niet worden teruggedraaid.');
+          onlineReceiveRoom(data);
+        } catch (rollbackError){
+          try {
+            const latestRoom = await onlineFetchRoom(room.code);
+            onlineReceiveRoom(latestRoom);
+            onlinePlayers = await onlineFetchPlayers(room.code);
+            onlineRender();
+          } catch (refreshError){
+            onlineShowError(new Error(deleteError.message + ' De hostoverdracht kon niet worden teruggedraaid of opnieuw geladen: ' + refreshError.message));
+            return;
+          }
+          onlineShowError(new Error(deleteError.message + ' De hostoverdracht kon niet worden teruggedraaid: ' + rollbackError.message));
+          return;
+        }
+      }
+      throw deleteError;
+    }
+    onlineDisconnect('Je hebt de kamer verlaten. Het lokale spel werkt weer normaal.');
+  } catch (error){
+    onlineShowError(error);
+  } finally {
+    onlineLeaving = false;
+  }
 }
 
 onlineCreateBtn.addEventListener('click', onlineCreateRoom);
 onlineJoinBtn.addEventListener('click', onlineJoinRoom);
 onlineLeaveBtn.addEventListener('click', onlineLeaveRoom);
+onlineLeaveGameBtn.addEventListener('click', onlineLeaveRoom);
 onlineRetryBtn.addEventListener('click', onlineRetryStep);
 document.getElementById('onlineCode').addEventListener('input', event => {
   event.target.value = event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);

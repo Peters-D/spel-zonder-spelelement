@@ -78,7 +78,7 @@ Dezelfde uitleg staat in het spel zelf, onder de knop **📖 Spelregels**.
 - **Cyclusdetectie:** het spel controleert vooraf en tijdens het spelen of een verdeling eindeloos doorgaat.
 - Tik op een speler om diens stapel te bekijken.
 - Statistieken: verloop van het aantal kaarten per speler, gewonnen rondes en battles.
-- **Online multiplayer:** maak een kamer, deel de code van vijf tekens en laat elke speler op een eigen apparaat anoniem meedoen. De host kiest de regels en seed en bepaalt het tempo; de andere apparaten volgen dezelfde spelstappen. Online zijn terugzetten en doorspoelen uitgeschakeld.
+- **Online multiplayer:** maak een kamer, deel de code van vijf tekens en laat elke speler op een eigen apparaat anoniem meedoen. De host kiest de regels en seed en bepaalt het tempo; de andere apparaten volgen dezelfde spelstappen. Bij vertrek draagt de host de kamer over; vertrekt de laatste speler, dan wordt de kamer verwijderd. Online zijn terugzetten en doorspoelen uitgeschakeld.
 
 ## Lokaal openen
 
