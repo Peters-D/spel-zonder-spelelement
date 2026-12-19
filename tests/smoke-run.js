@@ -2893,6 +2893,13 @@ asyncTests.push(async () => {
       db.calls.push([fn, args]);
       if (db.failNext){ db.failNext--; return Promise.resolve({ data: null, error: { message: 'Mislukt.' } }); }
       const me = db.players.find(p => p.member_id === globalThis.__me);
+      if (fn === 'finish_game'){
+        if (!me) return Promise.resolve({ data: null, error: { message: 'Je doet niet mee aan dit spel.' } });
+        if (db.failFinish){ db.failFinish--; return Promise.resolve({ data: null, error: { message: 'Mislukt.' } }); }
+        if (db.game.status === 'finished') return Promise.resolve({ data: { result: 'already' }, error: null });
+        db.game.status = 'finished'; db.finished = args;
+        return Promise.resolve({ data: { result: 'finished' }, error: null });
+      }
       if (fn !== 'confirm_step' || !me || args.p_step !== me.steps + 1) return Promise.resolve({ data: null, error: { message: 'Niet toegestaan.' } });
       me.steps = args.p_step; return Promise.resolve({ data: { steps: me.steps }, error: null });
     };
@@ -2975,6 +2982,82 @@ asyncTests.push(async () => {
   // Zonder groepsspel verandert er niets aan de gewone knop.
   run('groupsStarted = false');
   if (!run('groupsCanAdvance()')) fail('zonder groepsspel hoort de spelknop gewoon te werken');
+});
+
+// ---- groepsspel: de uitslag opslaan met finish_game (groups.js) ----
+asyncTests.push(async () => {
+  const fail = t => failures.push('groepsspel uitslag: ' + t);
+  const J = v => JSON.stringify(v);
+  const SEED = 'groepsuitslag';
+  // Een nagebootste database, zoals hierboven, met een spel dat in dit proces eindigt.
+  run(`(() => {
+    const db = { members: ['A', 'B', 'C'].map((id, i) => ({ id, group_id: 'grp', name: ['Anna', 'Bas', 'Cor'][i], user_id: 'u' + i, is_owner: i === 0 })),
+      game: { id: 'g2', group_id: 'grp', number: 1, status: 'playing', seed: '${SEED}', settings: { rules: {} } },
+      players: ['A', 'B', 'C'].map((id, i) => ({ game_id: 'g2', member_id: id, seat: i, steps: 0 })), calls: [], finished: null, failFinish: 0 };
+    const table = name => name === 'group_members' ? db.members : name === 'games' ? [db.game] : db.players;
+    const from = name => { let rows = null, limit = null; const q = {
+      select(){ return q; }, eq(col, val){ rows = (rows || table(name)).filter(r => r[col] === val); return q; }, order(){ return q; }, limit(n){ limit = n; return q; },
+      then(res, rej){ let out = (rows || table(name)).map(r => Object.assign({}, r)); if (limit) out = out.slice(0, limit); return Promise.resolve({ data: out, error: null }).then(res, rej); } }; return q; };
+    const rpc = (fn, args) => {
+      db.calls.push([fn, args]);
+      const me = db.players.find(p => p.member_id === globalThis.__me);
+      if (fn === 'finish_game'){
+        if (!me) return Promise.resolve({ data: null, error: { message: 'Je doet niet mee aan dit spel.' } });
+        if (db.failFinish){ db.failFinish--; return Promise.resolve({ data: null, error: { message: 'Mislukt.' } }); }
+        if (db.game.status === 'finished') return Promise.resolve({ data: { result: 'already' }, error: null });
+        db.game.status = 'finished'; db.finished = args;
+        return Promise.resolve({ data: { result: 'finished' }, error: null });
+      }
+      if (fn !== 'confirm_step' || !me || args.p_step !== me.steps + 1) return Promise.resolve({ data: null, error: { message: 'Niet toegestaan.' } });
+      me.steps = args.p_step; return Promise.resolve({ data: { steps: me.steps }, error: null });
+    };
+    globalThis.__db = db;
+    onlineClientInstance = { from, rpc, channel(){ const c = { on(){ return c; }, subscribe(){ return c; } }; return c; }, removeChannel(){} };
+  })()`);
+  // De maatstaf: hetzelfde spel zonder groep, tot het einde. Wie kaarten overhoudt, wint.
+  const ref = JSON.parse(run(`(() => { groupsStarted = false; numPlayers = 3; typedNames.splice(0, 3, 'Anna', 'Bas', 'Cor'); document.getElementById('seedInput').value = '${SEED}';
+    for (const r of RULES) ruleChoiceInputs[r.id].checked = DEFAULT_RULES[r.id];
+    game = dealGame(['Anna', 'Bas', 'Cor'], onlineReadRules({}, []), '${SEED}'); launchGame(); let n = 0;
+    while (phase !== 'game-over' && phase !== 'cycle-over' && n < 20000){ advance(); n++; }
+    return JSON.stringify({ n, phase, winners: game.players.map((p, i) => p.deck.length > 0 ? i : -1).filter(i => i >= 0), rounds: statsRoundCount, battles: statsTotalBattles }); })()`));
+  if (ref.phase !== 'game-over' || ref.winners.length !== 1) { fail('het proefspel eindigt niet met één winnaar: ' + J(ref)); return; }
+  const ids = ['A', 'B', 'C'];
+  const device = async me => { run(`globalThis.__me = '${me}'; groupsMeId = '${me}'; groupsGroupId = 'grp'; groupsStarted = false; groupsStartedGame = null; groupsFailed = false; groupsPending = false`); await run('groupsRefresh()'); await run('groupsLastFinish'); };
+  const finishCalls = () => run('__db.calls.filter(c => c[0] === "finish_game").length');
+  // Alle tellers op de laatste stap: een apparaat dat inhaalt, speelt tot het einde en meldt de uitslag.
+  run(`__db.players.forEach(p => { p.steps = ${ref.n}; })`);
+  await device('B');
+  if (run('phase') !== 'game-over') fail('het spel hoort na het inhalen afgelopen te zijn');
+  if (finishCalls() !== 1) fail('de uitslag hoort één keer gemeld te worden, niet ' + finishCalls() + ' keer');
+  const sent = run('__db.finished');
+  if (!sent || J(sent.p_winners) !== J([ids[ref.winners[0]]])) fail('verkeerde winnaar gemeld: ' + J(sent && sent.p_winners) + ', verwacht ' + ids[ref.winners[0]]);
+  if (sent && sent.p_shared !== false) fail('één winnaar is geen gedeelde winst');
+  if (sent && (sent.p_rounds !== ref.rounds || sent.p_battles !== ref.battles)) fail('rondes en battles kloppen niet: ' + J([sent.p_rounds, sent.p_battles]) + ' tegen ' + J([ref.rounds, ref.battles]));
+  if (sent && sent.p_game !== 'g2') fail('de uitslag hoort bij dit spel');
+  if (run('__db.game.status') !== 'finished') fail('het spel hoort afgelopen te zijn in de database');
+  // Een tweede apparaat ziet een afgelopen spel: het begint niet opnieuw en meldt niets.
+  await device('A');
+  if (finishCalls() !== 1) fail('een afgelopen spel hoort niet opnieuw gemeld te worden');
+  // Een mislukte melding blokkeert het apparaat; opnieuw synchroniseren probeert het nog eens.
+  run(`__db.game.status = 'playing'; __db.finished = null; __db.failFinish = 1; __db.calls.length = 0`);
+  await device('C');
+  if (!run('groupsFailed')) fail('na een mislukte melding hoort het apparaat te blokkeren');
+  if (run('__db.game.status') !== 'playing') fail('een mislukte melding hoort het spel niet af te sluiten');
+  await run('groupsResync()'); await run('groupsLastFinish');
+  if (run('groupsFailed')) fail('na opnieuw synchroniseren hoort de fout weg te zijn');
+  if (run('__db.game.status') !== 'finished' || finishCalls() !== 2) fail('opnieuw synchroniseren hoort de uitslag alsnog op te slaan');
+  // Een lid dat niet meespeelt meldt niets; een gelijkspel (niemand wint) ook niet.
+  run(`__db.game.status = 'playing'; __db.calls.length = 0; __db.members.push({ id: 'D', group_id: 'grp', name: 'Dirk', user_id: 'u9', is_owner: false })`);
+  await device('D');
+  if (finishCalls() !== 0) fail('een lid dat niet meespeelt mag de uitslag niet melden');
+  await device('A');
+  // Dezelfde melding twee keer vragen (bijvoorbeeld door een verversing terwijl de eerste nog loopt): er gaat er maar één weg.
+  run(`__db.game.status = 'playing'; __db.calls.length = 0`);
+  await Promise.all([run('groupsMaybeFinish()'), run('groupsMaybeFinish()')]);
+  if (finishCalls() !== 0) fail('een tweede melding voor hetzelfde spel hoort niet te volgen');
+  run(`__db.game.status = 'playing'; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = []`);
+  await run('groupsMaybeFinish()');
+  if (finishCalls() !== 0) fail('bij een gelijkspel (geen winnaar) hoort er niets gemeld te worden');
 });
 
 // ---- doorspoelen en de statistieken (controls.js, stats.js) ----

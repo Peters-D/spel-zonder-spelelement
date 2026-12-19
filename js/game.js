@@ -247,6 +247,7 @@ function showEndBanner(title, sub, extraClass){
 // winner: de laatste speler met kaarten, of null als niemand meer kaarten heeft. jointWinners: de spelers die dan samen
 // winnen omdat ze in dezelfde ronde afvielen (zie engineJointWinners); zij kiezen samen één regel.
 function endGame(winner, jointWinners){
+  if (typeof groupsRememberWinners === 'function') groupsRememberWinners(winner ? [winner.id] : (jointWinners && jointWinners.length > 1 ? jointWinners.map(p => p.id) : []));
   if (winner){
     showEndBanner('★ ' + winner.name.toUpperCase() + ' WINT HET SPEL ★', 'Alle andere spelers hebben geen kaarten meer.');
     if (typeof onlineSetWinnerIds === 'function') onlineSetWinnerIds([winner.id]);
