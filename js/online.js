@@ -44,6 +44,10 @@ function onlineIsHost(){
 
 function onlineShowError(error){
   const message = error && error.message ? error.message : String(error);
+  if (error && (error.code === 'PGRST202' || /leave_room/i.test(message))){
+    onlineSetStatus(message + ' Voer supabase/online-leave-room.sql uit in de Supabase SQL Editor.', true);
+    return;
+  }
   if ((error && error.code === '42501') || /permission denied for table (rooms|room_players)/i.test(message)){
     onlineSetStatus(message + ' Voer supabase/online-grants.sql uit in de Supabase SQL Editor; de RLS-policies blijven daarbij actief.', true);
     return;
@@ -654,74 +658,20 @@ function onlineDisconnect(message){
   onlineSetStatus(message, true);
 }
 
-async function onlineDeleteMembership(code, userId){
-  const { data, error } = await onlineClient().from('room_players').delete()
-    .eq('room', code).eq('user_id', userId).select('user_id').single();
-  if (error) throw error;
-  if (!data || data.user_id !== userId) throw new Error('De server heeft het vertrek niet bevestigd.');
-}
-
+// De kamer verlaten doet de database in één keer (supabase/online-leave-room.sql): is dit de host en zijn er andere spelers, dan
+// wordt de eerste van hen host; zit de host er alleen, dan verdwijnt de kamer; anders verdwijnt alleen het lidmaatschap. Dat kan
+// niet met losse updates vanaf hier: de regels van de database laten een host zijn rol niet zelf aan een ander geven.
+// Mislukt het, dan blijft dit apparaat gewoon in de kamer.
 async function onlineLeaveRoom(){
   if (!onlineRoom || !onlineUser || onlineLeaving) return;
   onlineLeaving = true;
-  const room = onlineRoom;
-  const user = onlineUser;
-  const host = room.host === user.id;
-  let successor = null;
-  let hostTransferred = false;
   onlineSetStatus('Kamer verlaten…');
   try {
-    if (host){
-      successor = onlinePlayers.find(player => player.user_id !== user.id) || null;
-      if (successor){
-        const { data, error } = await onlineClient().from('rooms').update({ host: successor.user_id })
-          .eq('code', room.code).eq('host', user.id).select('*').single();
-        if (error) throw error;
-        if (!onlineValidRoom(data) || data.host !== successor.user_id) throw new Error('De hostoverdracht is niet bevestigd.');
-        hostTransferred = true;
-        onlineReceiveRoom(data);
-      } else {
-        const { data, error } = await onlineClient().from('rooms').delete()
-          .eq('code', room.code).eq('host', user.id).select('code').single();
-        if (error) throw error;
-        if (!data || data.code !== room.code) throw new Error('De verwijdering van de lege kamer is niet bevestigd.');
-        onlineDisconnect('De kamer is verwijderd.');
-        return;
-      }
-    }
-
-    try {
-      await onlineDeleteMembership(room.code, user.id);
-    } catch (deleteError){
-      const currentPlayers = await onlineFetchPlayers(room.code);
-      if (!currentPlayers.some(player => player.user_id === user.id)){
-        onlineDisconnect('Je hebt de kamer verlaten. Het lokale spel werkt weer normaal.');
-        return;
-      }
-      if (hostTransferred){
-        try {
-          const { data, error } = await onlineClient().from('rooms').update({ host: user.id })
-            .eq('code', room.code).eq('host', successor.user_id).select('*').single();
-          if (error) throw error;
-          if (!onlineValidRoom(data) || data.host !== user.id) throw new Error('De hostoverdracht kon niet worden teruggedraaid.');
-          onlineReceiveRoom(data);
-        } catch (rollbackError){
-          try {
-            const latestRoom = await onlineFetchRoom(room.code);
-            onlineReceiveRoom(latestRoom);
-            onlinePlayers = await onlineFetchPlayers(room.code);
-            onlineRender();
-          } catch (refreshError){
-            onlineShowError(new Error(deleteError.message + ' De hostoverdracht kon niet worden teruggedraaid of opnieuw geladen: ' + refreshError.message));
-            return;
-          }
-          onlineShowError(new Error(deleteError.message + ' De hostoverdracht kon niet worden teruggedraaid: ' + rollbackError.message));
-          return;
-        }
-      }
-      throw deleteError;
-    }
-    onlineDisconnect('Je hebt de kamer verlaten. Het lokale spel werkt weer normaal.');
+    const { data, error } = await onlineClient().rpc('leave_room', { p_code: onlineRoom.code });
+    if (error) throw error;
+    if (!data || typeof data !== 'object' || !['left', 'deleted', 'absent'].includes(data.result))
+      throw new Error('De server heeft het vertrek niet bevestigd.');
+    onlineDisconnect(data.result === 'deleted' ? 'De kamer is verwijderd.' : 'Je hebt de kamer verlaten. Het lokale spel werkt weer normaal.');
   } catch (error){
     onlineShowError(error);
   } finally {
