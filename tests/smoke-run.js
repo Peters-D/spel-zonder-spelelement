@@ -3069,7 +3069,7 @@ asyncTests.push(async () => {
   run(`__db.game.status = 'playing'; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = []`);
   await run('groupsMaybeFinish()');
   if (finishCalls() !== 0) fail('bij een gelijkspel (geen winnaar) hoort er niets gemeld te worden');
-  // Gedeelde winnaars: alle winnaars gaan mee, op volgorde van stoel, en de melding is een gedeelde winst. De stoel telt, niet de volgorde van de lijst.
+  // Gedeelde winnaars: elk stoelnummer wordt het lid op die stoel (stoel 2 is C, stoel 0 is A), de volgorde blijft die van endGame, en de melding is een gedeelde winst.
   run(`__db.game.status = 'playing'; __db.finished = null; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = [2, 0]`);
   await run('groupsRefresh()'); run('groupsFinishedGame = null'); await run('groupsMaybeFinish()');
   const shared = run('__db.finished');
@@ -3078,6 +3078,7 @@ asyncTests.push(async () => {
   run(`__db.game.status = 'playing'; __db.finished = null; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = [0, 5]`);
   await run('groupsRefresh()'); run('groupsFinishedGame = null'); await run('groupsMaybeFinish()');
   if (finishCalls() !== 0) fail('een winnaar die niet aan tafel zit mag niet gemeld worden');
+  // (groupsRefresh meldt zelf al via groupsLastFinish; de aanroep van groupsMaybeFinish erna is een tweede melding die de database met already afhandelt.)
   // Gelijktijdig melden: twee apparaten zien het spel nog open en melden allebei. De database houdt de eerste melding; de tweede krijgt
   // "already" en dat is geen fout: het apparaat blokkeert niet.
   run(`__db.game.status = 'playing'; __db.finished = null; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = [${ref.winners[0]}]`);
