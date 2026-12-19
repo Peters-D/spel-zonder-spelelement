@@ -220,7 +220,7 @@ function groupsRememberWinners(ids){
 async function groupsMaybeFinish(){
   const snap = groupsSnap;
   if (!groupsStarted || !snap || !snap.game || snap.game.status !== 'playing' || groupsFinishedGame === groupsStartedGame) return;
-  if (phase !== 'game-over' || groupsWinnerIds.length === 0) return;
+  if (phase !== 'game-over') return; // zonder winnaars (gelijkspel) melden we een lege lijst: dat vraagt gegevenslaag-gelijkspel.sql
   if (!snap.players.some(p => p.member_id === groupsMeId)) return;
   // Pas melden als de hele tafel de laatste stap heeft bevestigd. Eerder kan niet: zodra het spel is afgesloten, weigert confirm_step
   // ("niet bezig") en kunnen spelers die nog een stap te gaan hebben het einde nooit bevestigen.
@@ -234,6 +234,12 @@ async function groupsMaybeFinish(){
     await groupsRefresh();
   } catch (error){
     groupsFinishedGame = null;
+    if (winners.length === 0 && /minstens één winnaar/.test(error && error.message || '')){
+      // De database kent het gelijkspel nog niet (gegevenslaag-gelijkspel.sql is niet toegepast): het spel blijft open, maar het apparaat blokkeert niet.
+      groupsFinishedGame = groupsStartedGame;
+      groupsSetStatus('Dit spel eindigde zonder winnaar. De database kan een spel zonder winnaar nog niet afsluiten; het blijft open staan.', true);
+      return;
+    }
     groupsFailed = true;
     groupsSetStatus((error && error.message || String(error)) + ' De uitslag is niet opgeslagen. Druk op "Opnieuw synchroniseren".', true);
     groupsRender();
