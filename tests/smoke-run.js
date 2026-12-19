@@ -3024,6 +3024,17 @@ asyncTests.push(async () => {
   const ids = ['A', 'B', 'C'];
   const device = async me => { run(`globalThis.__me = '${me}'; groupsMeId = '${me}'; groupsGroupId = 'grp'; groupsStarted = false; groupsStartedGame = null; groupsFailed = false; groupsPending = false`); await run('groupsRefresh()'); await run('groupsLastFinish'); };
   const finishCalls = () => run('__db.calls.filter(c => c[0] === "finish_game").length');
+  // Staat iemand nog een stap terug, dan wordt er niet gemeld: de laatste stap is nog niet door de hele tafel bevestigd. Zodra die
+  // speler bevestigt (de tafel staat dan op de laatste stap), volgt de melding.
+  run(`__db.players[0].steps = ${ref.n}; __db.players[1].steps = ${ref.n}; __db.players[2].steps = ${ref.n - 1}`);
+  await device('A');
+  if (run('phase') !== 'game-over') fail('Anna hoort het einde al te zien als haar eigen teller op de laatste stap staat');
+  if (finishCalls() !== 0) fail('er mag niet gemeld worden zolang iemand de laatste stap nog niet heeft bevestigd');
+  if (run('__db.game.status') !== 'playing') fail('het spel hoort open te blijven tot de hele tafel de laatste stap heeft bevestigd');
+  run(`__db.players[2].steps = ${ref.n}`);
+  await run('groupsRefresh()'); await run('groupsLastFinish');
+  if (finishCalls() !== 1 || run('__db.game.status') !== 'finished') fail('na de laatste bevestiging hoort de uitslag te worden gemeld');
+  run(`__db.game.status = 'playing'; __db.finished = null; __db.calls.length = 0`);
   // Alle tellers op de laatste stap: een apparaat dat inhaalt, speelt tot het einde en meldt de uitslag.
   run(`__db.players.forEach(p => { p.steps = ${ref.n}; })`);
   await device('B');

@@ -7,8 +7,8 @@
 //     nieuwe stand aan de server (confirm_step). De tafel staat op de laagste teller van alle spelers in het spel (stepsTable).
 //   - Andere apparaten spelen het spel zelf na vanaf de seed, tot de tafelstap (of tot hun eigen teller als die hoger is).
 //   - Wie al een stap voor de tafel uit is, wacht op de anderen (stepsCanConfirm). Die regel zit alleen hier, niet in de database.
-//   - Is het spel afgelopen, dan meldt dit apparaat de uitslag met finish_game (winnaar(s), rondes, battles). De eerste melding telt;
-//     de andere apparaten krijgen "already" terug. Bij een gelijkspel (niemand wint) wordt niets gemeld.
+//   - Is het spel afgelopen en heeft de hele tafel de laatste stap bevestigd, dan meldt dit apparaat de uitslag met finish_game
+//     (winnaar(s), rondes, battles). De eerste melding telt; de andere apparaten krijgen "already" terug. Bij een gelijkspel (niemand wint) wordt niets gemeld.
 // Nog niet gedaan: de winnaar een regel laten omzetten (choose_rule), een volgend spel, vertrekken uit een spel.
 
 let groupsGroupId = null;
@@ -222,6 +222,9 @@ async function groupsMaybeFinish(){
   if (!groupsStarted || !snap || !snap.game || snap.game.status !== 'playing' || groupsFinishedGame === groupsStartedGame) return;
   if (phase !== 'game-over' || groupsWinnerIds.length === 0) return;
   if (!snap.players.some(p => p.member_id === groupsMeId)) return;
+  // Pas melden als de hele tafel de laatste stap heeft bevestigd. Eerder kan niet: zodra het spel is afgesloten, weigert confirm_step
+  // ("niet bezig") en kunnen spelers die nog een stap te gaan hebben het einde nooit bevestigen.
+  if (stepsTable(groupsCounters(snap), groupsMembers(snap)) < groupsLocalStep) return;
   const bySeat = snap.players.filter(p => p.seat !== null).sort((a, b) => a.seat - b.seat);
   const winners = groupsWinnerIds.map(id => bySeat[id] && bySeat[id].member_id);
   if (winners.some(w => !w)) return;
