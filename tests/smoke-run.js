@@ -3071,6 +3071,52 @@ asyncTests.push(async () => {
   if (finishCalls() !== 0) fail('bij een gelijkspel (geen winnaar) hoort er niets gemeld te worden');
 });
 
+// ---- groepsspel: de regelkeuze van de winnaar (choose_rule, groups.js) ----
+asyncTests.push(async () => {
+  const fail = t => failures.push('groepsspel regelkeuze: ' + t);
+  run(`(() => {
+    const db = { members: ['A', 'B'].map((id, i) => ({ id, group_id: 'grp', name: ['Anna', 'Bas'][i], user_id: 'u' + i, is_owner: i === 0 })),
+      game: { id: 'g1', group_id: 'grp', number: 1, status: 'playing', seed: 's', settings: {} },
+      players: [{ game_id: 'g1', member_id: 'A', seat: 0, steps: 9 }, { game_id: 'g1', member_id: 'B', seat: 1, steps: 9 }], changes: [], calls: [], gamesReads: 0, finishAtRead: 0 };
+    const from = name => { let rows = null; const q = {
+      select(){ return q; }, eq(col, val){ rows = (rows || table(name)).filter(r => r[col] === val); return q; }, order(){ return q; }, limit(){ return q; },
+      then(res, rej){ if (name === 'games' && ++db.gamesReads === db.finishAtRead) db.game.status = 'finished';
+        return Promise.resolve({ data: (rows || table(name)).map(r => Object.assign({}, r)), error: null }).then(res, rej); } }; return q; };
+    const table = name => name === 'group_members' ? db.members : name === 'games' ? [db.game] : name === 'rule_changes' ? db.changes : db.players;
+    const rpc = (fn, args) => {
+      db.calls.push([fn, args]);
+      if (fn !== 'choose_rule') return Promise.resolve({ data: null, error: { message: 'Niet toegestaan.' } });
+      if (db.game.status !== 'finished') return Promise.resolve({ data: null, error: { message: 'Het spel is nog niet afgelopen.' } });
+      if (db.changes.length) return Promise.resolve({ data: null, error: { message: 'Voor dit spel is al een regel omgezet.' } });
+      db.changes.push({ game_id: 'g1', member_id: globalThis.__me, rule_id: args.p_rule_id, turned_on: args.p_on });
+      return Promise.resolve({ data: { rules: {} }, error: null });
+    };
+    globalThis.__db = db; globalThis.__me = 'A';
+    onlineClientInstance = { from, rpc, channel(){ const c = { on(){ return c; }, subscribe(){ return c; } }; return c; }, removeChannel(){} };
+    groupsMeId = 'A'; groupsGroupId = 'grp'; groupsStarted = false; groupsStartedGame = null; groupsSnap = null; groupsChoiceWaitMs = 0; groupsLastFinish = null;
+  })()`);
+  const calls = () => run('__db.calls.filter(c => c[0] === "choose_rule").length');
+  const status = () => run('groupsStatus.textContent');
+  // Alleen een winnaar kiest: wie op de stoel van een winnaar zit.
+  run(`groupsSnap = { game: __db.game, players: __db.players, names: {}, change: null }`);
+  if (!run('groupsCanChooseWinnerRule([0])') || run('groupsCanChooseWinnerRule([1])') || !run('groupsCanChooseWinnerRule([1, 0])') || run('groupsCanChooseWinnerRule([])')) fail('alleen de speler op een winnaarsstoel mag kiezen');
+  run('groupsMeId = "X"');
+  if (run('groupsCanChooseWinnerRule([0, 1])')) fail('wie niet meespeelt, mag niet kiezen');
+  run('groupsMeId = "A"');
+  // De keuze wacht tot het spel is afgesloten (hier bij de derde keer lezen) en gaat dan naar de database.
+  run('__db.finishAtRead = 3');
+  await run('groupsWinnerRuleChosen("battleFirst", true)');
+  if (calls() !== 1 || run('__db.game.status') !== 'finished') fail('de keuze hoort pas na het afsluiten te worden opgeslagen, niet ' + calls() + ' keer');
+  if (!/staat in het volgende spel aan, gekozen door Anna/.test(status())) fail('de uitkomst hoort in de melding te staan: ' + status());
+  // Een tweede keuze voor hetzelfde spel weigert de database; de melding zegt dat.
+  await run('groupsWinnerRuleChosen("twoBeatsAce", false)');
+  if (!/al een regel omgezet/.test(status()) || run('__db.changes.length') !== 1) fail('een tweede keuze hoort geweigerd te worden: ' + status());
+  // Wordt het spel nooit afgesloten, dan geeft het apparaat het op met een duidelijke melding en vraagt de database niets.
+  run(`__db.game.status = 'playing'; __db.changes.length = 0; __db.calls.length = 0; __db.finishAtRead = 0`);
+  await run('groupsWinnerRuleChosen("battleFirst", true)');
+  if (calls() !== 0 || !/nog niet afgesloten/.test(status())) fail('zonder afsluiten hoort er niets opgeslagen te worden: ' + status());
+});
+
 // ---- doorspoelen en de statistieken (controls.js, stats.js) ----
 {
   const fail = t => failures.push('doorspoelen: ' + t);

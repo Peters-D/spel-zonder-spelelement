@@ -70,7 +70,8 @@ function showWinnerRuleChoice(winner, winnerIds){
     return;
   }
   const canChooseOnline = typeof onlineCanChooseWinnerRule !== 'function' || onlineCanChooseWinnerRule(winnerIds || []);
-  if (!canChooseOnline){
+  const canChooseGroup = !(typeof groupsIsActive === 'function' && groupsIsActive()) || groupsCanChooseWinnerRule(winnerIds || []);
+  if (!canChooseOnline || !canChooseGroup){
     intro.textContent = 'Wachten op de winnaar om één regel om te zetten voor het volgende spel.';
     box.appendChild(nextBtn);
     banner.appendChild(box);
@@ -101,6 +102,7 @@ function showWinnerRuleChoice(winner, winnerIds){
       done = true;
       applyWinnerRuleChoice(rule, !wasOn, winner.name, !!winner.joint);
       if (typeof onlineWinnerRuleChosen === 'function') onlineWinnerRuleChosen(rule.id, !wasOn, winner.name);
+      if (typeof groupsIsActive === 'function' && groupsIsActive()) groupsWinnerRuleChosen(rule.id, !wasOn);
       box.innerHTML = '';
       const result = document.createElement('p');
       result.textContent = rule.title + ' staat in het volgende spel ' + (wasOn ? 'uit' : 'aan') + ', gekozen door ' + winner.name + '.';
