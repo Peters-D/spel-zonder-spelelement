@@ -3071,6 +3071,60 @@ asyncTests.push(async () => {
   if (finishCalls() !== 0) fail('bij een gelijkspel (geen winnaar) hoort er niets gemeld te worden');
 });
 
+// ---- het archief van een groep (archive.js) ----
+asyncTests.push(async () => {
+  const fail = t => failures.push('archief: ' + t);
+  const J = v => JSON.stringify(v);
+  // Punten en plaatsen: 2 voor een winst, 1 voor een gedeelde; gelijke stand deelt de plaats.
+  if (run('archivePoints({ wins: 2, shared_wins: 3 })') !== 7) fail('punten: 2 per winst en 1 per gedeelde winst');
+  const rk = run(`archiveRanking([{ name: 'Bas', played: 5, wins: 1, shared_wins: 0 }, { name: 'Anna', played: 5, wins: 1, shared_wins: 0 }, { name: 'Cor', played: 5, wins: 0, shared_wins: 3 }, { name: 'Dirk', played: 2, wins: 2, shared_wins: 0 }])`);
+  if (J(rk.map(r => [r.name, r.place, r.points])) !== J([['Dirk', 1, 4], ['Cor', 2, 3], ['Anna', 3, 2], ['Bas', 3, 2]])) fail('rangschikking klopt niet: ' + J(rk.map(r => [r.name, r.place, r.points])));
+  // Jaaroverzicht: alleen afgesloten spellen uit dat jaar.
+  const games = [
+    { status: 'finished', finished_at: '2026-03-01T10:00:00Z', players: [{ name: 'Anna', outcome: 'win' }, { name: 'Bas', outcome: 'lost' }] },
+    { status: 'finished', finished_at: '2026-12-31T23:59:00Z', players: [{ name: 'Anna', outcome: 'shared' }, { name: 'Bas', outcome: 'shared' }] },
+    { status: 'finished', finished_at: '2027-01-01T00:01:00Z', players: [{ name: 'Bas', outcome: 'win' }, { name: 'Anna', outcome: 'lost' }] },
+    { status: 'playing', finished_at: null, players: [{ name: 'Anna', outcome: null }] },
+    { status: 'finished', finished_at: '2026-05-05T10:00:00Z', players: [{ name: 'Anna', outcome: null }, { name: 'Bas', outcome: null }] }
+  ];
+  run('globalThis.__games = ' + J(games));
+  const y26 = run('archiveYear(__games, 2026)'), y27 = run('archiveYear(__games, 2027)');
+  if (y26.games !== 3 || y27.games !== 1) fail('jaaroverzicht telt de afgesloten spellen van dat jaar: ' + y26.games + ' en ' + y27.games);
+  const a26 = y26.ranking.find(r => r.name === 'Anna');
+  if (!a26 || a26.played !== 3 || a26.wins !== 1 || a26.shared_wins !== 1 || a26.points !== 3) fail('Anna in 2026 klopt niet (een gelijkspel telt als gespeeld, zonder punten): ' + J(a26));
+  // CSV: aanhalingstekens, puntkomma's en formules.
+  const csv = run(`archiveCsv([{ place: 1, name: '=SOM(A1)', played: 1, wins: 1, shared_wins: 0, points: 2 }, { place: 2, name: 'A "B", C', played: 1, wins: 0, shared_wins: 0, points: 0 }])`);
+  const lines = csv.split('\r\n');
+  if (lines[0] !== 'Plaats,Naam,Gespeeld,Gewonnen,Gedeeld gewonnen,Punten') fail('kop van de CSV: ' + lines[0]);
+  if (lines[1] !== "1,'=SOM(A1),1,1,0,2") fail('een naam met = hoort geen formule te worden: ' + lines[1]);
+  if (lines[2] !== '2,"A ""B"", C",1,0,0,0') fail('aanhalingstekens en komma\'s in de CSV: ' + lines[2]);
+  // Laden en back-up op een nagebootste database.
+  run(`(() => {
+    const tables = {
+      groups: [{ id: 'grp', name: 'Vrienden', rules: {} }],
+      group_members: [{ id: 'A', group_id: 'grp', name: 'Anna', is_owner: true, user_id: 'geheim' }, { id: 'B', group_id: 'grp', name: 'Bas', is_owner: false, user_id: 'geheim2' }],
+      games: [{ id: 'g2', group_id: 'grp', number: 2, status: 'playing', seed: 'x', settings: {}, rounds: null, battles: null, shared: null, created_at: 'c', finished_at: null },
+              { id: 'g1', group_id: 'grp', number: 1, status: 'finished', seed: 'y', settings: {}, rounds: 10, battles: 2, shared: false, created_at: 'c', finished_at: '2026-03-01T10:00:00Z' }],
+      game_players: [{ game_id: 'g1', member_id: 'A', seat: 0, steps: 9, outcome: 'win' }, { game_id: 'g1', member_id: 'B', seat: 1, steps: 9, outcome: 'lost' }, { game_id: 'g2', member_id: 'A', seat: null, steps: 0, outcome: null }],
+      rule_changes: [{ game_id: 'g1', group_id: 'grp', member_id: 'A', rule_id: 'battleFirst', turned_on: true, created_at: 'c' }]
+    };
+    const from = name => { let rows = tables[name]; const q = { select(){ return q; }, eq(c, v){ rows = rows.filter(r => r[c] === v); return q; }, in(c, vs){ rows = rows.filter(r => vs.includes(r[c])); return q; },
+      then(res, rej){ return Promise.resolve({ data: rows.map(r => Object.assign({}, r)), error: null }).then(res, rej); } }; return q; };
+    globalThis.__archiveClient = { from };
+  })()`);
+  const data = await run(`archiveLoad(__archiveClient, 'grp')`);
+  if (J(data.games.map(g => g.number)) !== '[1,2]' || data.games[0].players.length !== 2 || data.games[0].players[0].name !== 'Anna') fail('laden: spellen op nummer met spelers bij naam: ' + J(data.games.map(g => [g.number, g.players.length])));
+  const all = run(`archiveAll(${J(data)})`);
+  if (all.games !== 1 || all.ranking[0].name !== 'Anna' || all.ranking[0].points !== 2) fail('totaalranglijst klopt niet: ' + J(all.ranking));
+  const backup = JSON.parse(run(`archiveBackup(${J(data)}, new Date('2026-12-19T12:00:00Z'))`));
+  if (backup.version !== 1 || backup.exported_at !== '2026-12-19T12:00:00.000Z' || backup.games.length !== 2 || backup.rule_changes.length !== 1) fail('back-up heeft de verkeerde inhoud');
+  if (/geheim/.test(J(backup))) fail('de back-up mag geen gebruikers-id\'s bevatten');
+  // Een fout van de database komt boven, in plaats van een lege lijst.
+  run(`globalThis.__badClient = { from(){ const q = { select(){ return q; }, eq(){ return q; }, in(){ return q; }, then(res, rej){ return Promise.resolve({ data: null, error: { message: 'Geen toegang.' } }).then(res, rej); } }; return q; } }`);
+  let threw = ''; try { await run(`archiveLoad(__badClient, 'grp')`); } catch (e){ threw = e && e.message || String(e); }
+  if (!/Geen toegang/.test(threw)) fail('een databasefout hoort door te komen: ' + threw);
+});
+
 // ---- doorspoelen en de statistieken (controls.js, stats.js) ----
 {
   const fail = t => failures.push('doorspoelen: ' + t);

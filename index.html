@@ -69,6 +69,21 @@
       <button type="button" class="online-retry hidden" id="groupsRetryBtn">Opnieuw synchroniseren</button>
       <ul class="online-roster" id="groupsRoster" aria-label="Spelers in het spel"></ul>
     </section>
+    <section class="online-panel hidden" id="archivePanel" aria-labelledby="archiveTitle">
+      <h2 id="archiveTitle">Archief van de groep</h2>
+      <div class="online-join-fields">
+        <label for="archiveYear">Jaar voor het jaaroverzicht</label>
+        <input id="archiveYear" type="number" min="2000" max="9999" step="1" autocomplete="off">
+      </div>
+      <div class="online-actions">
+        <button type="button" id="archiveRankingBtn">Ranglijst</button>
+        <button type="button" id="archiveYearBtn">Jaaroverzicht</button>
+        <button type="button" id="archiveCsvBtn">Exporteer ranglijst (CSV)</button>
+        <button type="button" id="archiveBackupBtn">Back-up (JSON)</button>
+      </div>
+      <p class="online-status" id="archiveStatus" role="status" aria-live="polite"></p>
+      <ul class="online-roster" id="archiveList" aria-label="Archief"></ul>
+    </section>
     <h2>Aantal spelers</h2>
     <div class="count-grid" id="countGrid"></div>
     <h2>Namen (mag je leeg laten)</h2>
@@ -239,5 +254,6 @@
 <script defer src="js/config.js"></script>
 <script defer src="js/online.js"></script>
 <script defer src="js/groups.js"></script>
+<script defer src="js/archive.js"></script>
 </body>
 </html>
