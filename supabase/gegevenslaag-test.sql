@@ -25,6 +25,7 @@ declare
   uc uuid := 'c0000000-0000-4000-8000-00000000000c';
   uc2 uuid := 'c2000000-0000-4000-8000-0000000000c2';
   ud uuid := 'd0000000-0000-4000-8000-00000000000d';
+  ue uuid := 'e0000000-0000-4000-8000-00000000000e';
   rep text := '';
   r jsonb; grp uuid; gcode text; ma uuid; mb uuid; mc uuid; gm uuid; gm2 uuid; n int; n2 int; s text;
 begin
@@ -111,12 +112,18 @@ begin
   rep := rep || public.__chk(s = 'win' and n = 2, 'uitslag: Anna wint, twee verliezers') || E'\n';
 
   perform public.__as(ub);
-  rep := rep || public.__fout(format('select public.choose_rule(%L, %L, true)', gm, 'battleRuimtOp'), '42501', 'verliezer kan geen regel omzetten') || E'\n';
+  rep := rep || public.__fout(format('select public.choose_rule(%L, %L, true)', gm, 'battleDiscard'), '42501', 'verliezer kan geen regel omzetten') || E'\n';
   reset role;
-  perform public.__as(ua); r := public.choose_rule(gm, 'battleRuimtOp', true);
-  rep := rep || public.__fout(format('select public.choose_rule(%L, %L, false)', gm, 'battleRuimtOp'), '23505', 'tweede keuze voor hetzelfde spel geweigerd') || E'\n';
+  perform public.__as(ua); r := public.choose_rule(gm, 'battleDiscard', true);
+  rep := rep || public.__fout(format('select public.choose_rule(%L, %L, false)', gm, 'battleDiscard'), '23505', 'tweede keuze voor hetzelfde spel geweigerd') || E'\n';
   reset role;
-  select rules->>'battleRuimtOp' into s from public.groups where id = grp;
+  perform public.__as(ua);
+  rep := rep || public.__fout(format('select public.choose_rule(%L, %L, true)', gm, 'bestaatNiet'), '22023', 'onbekende regel geweigerd') || E'\n';
+  rep := rep || public.__fout(format('select public.choose_rule(%L, %L, true)', gm, 'suitOrder'), '22023', 'suitOrder is geen aan/uit-regel') || E'\n';
+  select count(*) into n from public.rule_catalog;
+  rep := rep || public.__chk(n = 6, 'catalogus leesbaar voor leden (' || n || ' regels)') || E'\n';
+  reset role;
+  select rules->>'battleDiscard' into s from public.groups where id = grp;
   select count(*) into n from public.rule_changes where group_id = grp;
   rep := rep || public.__chk(s = 'true' and n = 1, 'groepsregels bijgewerkt en gelogd') || E'\n';
   perform public.__as(ua); r := public.create_game(grp); gm2 := (r->>'game_id')::uuid;
@@ -124,7 +131,7 @@ begin
   reset role;
   perform public.__as(ub); perform public.join_game(gm2); reset role;
   perform public.__as(ua); perform public.start_game(gm2, 1); reset role;
-  select settings->'rules'->>'battleRuimtOp' into s from public.games where id = gm2;
+  select settings->'rules'->>'battleDiscard' into s from public.games where id = gm2;
   rep := rep || public.__chk(s = 'true', 'volgend spel start met de nieuwe regels') || E'\n';
 
   perform public.__as(ua); select played, wins into n, n2 from public.standings where member_id = ma; reset role;
@@ -135,13 +142,30 @@ begin
   perform public.__as(ub);
   rep := rep || public.__fout(format('select public.unlink_member(%L)', mc), '42501', 'niet-eigenaar kan niet loskoppelen') || E'\n';
   reset role;
-  perform public.__as(ua); r := public.unlink_member(mc);
+  perform public.__as(ua); r := public.unlink_member(mc); s := r->>'claim_code';
+  rep := rep || public.__chk(s ~ '^[A-HJ-NP-Z2-9]{6}$', 'eigenaar krijgt een koppelcode (' || s || ')') || E'\n';
   rep := rep || public.__fout(format('select public.unlink_member(%L)', ma), '22023', 'eigenaar kan zichzelf niet loskoppelen') || E'\n';
   reset role;
   perform public.__as(uc); select count(*) into n from public.groups; reset role;
   rep := rep || public.__chk(n = 0, 'losgekoppeld apparaat ziet de groep niet meer') || E'\n';
-  perform public.__as(uc2); r := public.join_group(gcode, 'cas'); select count(*) into n from public.groups; reset role;
-  rep := rep || public.__chk((r->>'member_id')::uuid = mc and n = 1, 'dezelfde naam op een nieuw apparaat pakt hetzelfde lid weer op') || E'\n';
+  perform public.__as(ud);
+  rep := rep || public.__fout(format('select public.join_group(%L, %L)', gcode, 'cas'), '42501', 'losgekoppelde naam zonder koppelcode geweigerd') || E'\n';
+  rep := rep || public.__fout(format('select public.join_group(%L, %L, %L)', gcode, 'cas', 'AAAAAA'), '42501', 'verkeerde koppelcode geweigerd') || E'\n';
+  rep := rep || public.__fout('select count(*) from public.member_claims', '42501', 'koppelcodes zijn niet te lezen voor een client') || E'\n';
+  reset role;
+  perform public.__as(uc2); r := public.join_group(gcode, 'cas', lower(s)); select count(*) into n from public.groups; reset role;
+  select count(*) into n2 from public.member_claims;
+  rep := rep || public.__chk((r->>'member_id')::uuid = mc and n = 1 and n2 = 0, 'met de koppelcode pakt een nieuw apparaat hetzelfde lid weer op; de code is dan weg') || E'\n';
+  perform public.__as(ua); r := public.unlink_member(mc); s := r->>'claim_code'; reset role;
+  update public.member_claims set expires_at = now() - interval '1 minute' where member_id = mc;
+  perform public.__as(ud);
+  rep := rep || public.__fout(format('select public.join_group(%L, %L, %L)', gcode, 'cas', s), '42501', 'verlopen koppelcode geweigerd') || E'\n';
+  reset role;
+
+  perform public.__as(ue);
+  for n in 1..5 loop perform public.create_group('Groep ' || n, 'Eva'); end loop;
+  rep := rep || public.__fout(format('select public.create_group(%L, %L)', 'Groep 6', 'Eva'), '55000', 'zesde groep per gebruiker geweigerd') || E'\n';
+  reset role;
 
   raise exception E'RAPPORT: % fout(en) (alles teruggedraaid)\n%', (length(rep) - length(replace(rep, 'FOUT', ''))) / 4, rep;
 end

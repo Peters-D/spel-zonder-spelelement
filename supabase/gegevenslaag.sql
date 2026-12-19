@@ -5,8 +5,13 @@
 --   - Niemand schrijft rechtstreeks naar de tabellen. Alle wijzigingen lopen via de functies onderaan (security definer), die zelf
 --     controleren wie je bent en wat je mag. Lezen mag alleen als je lid van de groep bent; wie de groepscode niet kent, ziet niets.
 --   - Een lid is een naam in een groep. Hoe iemand inlogt (nu: een anonieme sessie) staat los daarvan in group_members.user_id.
---     Wist iemand zijn browser, dan koppelt de eigenaar het lid los (unlink_member) en pakt de speler het lid met dezelfde naam
---     weer op (join_group). Later inloggen met e-mail kan zonder dit model te veranderen.
+--     Wist iemand zijn browser, dan koppelt de eigenaar het lid los (unlink_member) en krijgt een koppelcode terug (drie dagen
+--     geldig, alleen de eigenaar ziet hem); de speler pakt het lid met dezelfde naam weer op met die code (join_group). Zonder
+--     code kan niemand een losgekoppelde naam overnemen, ook niet met de groepscode. Later inloggen met e-mail kan zonder dit
+--     model te veranderen.
+--   - Een winnaar kan alleen een regel omzetten die in rule_catalog staat (de aan/uit-regels van het spel, zie js/rules.js).
+--     Komt er een regel bij in het spel, dan hoort er hier een rij bij. Eigen regels en de symboolvolgorde volgen later.
+--   - Een gebruiker kan hoogstens 5 groepen maken.
 --   - Elke speler heeft een eigen teller (game_players.steps): zijn bevestigde stappen. De server houdt niet bij wie er in het spel nog
 --     meedoet; de apparaten rekenen de stand zelf uit uit de seed, de regels en de tellers.
 --   - De uitslag meldt een deelnemer (finish_game); de eerste melding telt. Dat is vertrouwen onder vrienden, geen controle.
@@ -68,6 +73,16 @@ create table public.rule_changes (
   created_at timestamptz not null default now()
 );
 
+-- De regels van het spel die een winnaar aan of uit kan zetten (js/rules.js, RULES). De symboolvolgorde (suitOrder) hoort er niet bij.
+create table public.rule_catalog (id text primary key check (id ~ '^[A-Za-z0-9_-]{1,60}$'));
+insert into public.rule_catalog (id) values ('twoBeatsAce'), ('battleFirst'), ('battleDiscard'), ('secondChance'), ('royalFamily'), ('suitBreak');
+-- Koppelcodes voor losgekoppelde leden. Geen enkele client kan deze tabel lezen of schrijven; alleen de functies hieronder.
+create table public.member_claims (
+  member_id uuid primary key references public.group_members (id) on delete cascade,
+  code text not null,
+  expires_at timestamptz not null
+);
+
 -- ---- wie ben je? (voor de leesregels en de functies) ----
 create function public.is_group_member(p_group uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -89,13 +104,16 @@ alter table public.group_members enable row level security;
 alter table public.games enable row level security;
 alter table public.game_players enable row level security;
 alter table public.rule_changes enable row level security;
+alter table public.rule_catalog enable row level security;
+alter table public.member_claims enable row level security;
+create policy catalog_select on public.rule_catalog for select to authenticated using (true);
 create policy groups_select on public.groups for select to authenticated using (public.is_group_member(id));
 create policy members_select on public.group_members for select to authenticated using (public.is_group_member(group_id));
 create policy games_select on public.games for select to authenticated using (public.is_group_member(group_id));
 create policy players_select on public.game_players for select to authenticated using (public.is_game_member(game_id));
 create policy rule_changes_select on public.rule_changes for select to authenticated using (public.is_group_member(group_id));
-revoke all on table public.groups, public.group_members, public.games, public.game_players, public.rule_changes from public, anon, authenticated;
-grant select on table public.groups, public.group_members, public.games, public.game_players, public.rule_changes to authenticated;
+revoke all on table public.groups, public.group_members, public.games, public.game_players, public.rule_changes, public.rule_catalog, public.member_claims from public, anon, authenticated;
+grant select on table public.groups, public.group_members, public.games, public.game_players, public.rule_changes, public.rule_catalog to authenticated;
 
 -- De ranglijst: per lid het aantal gespeelde, gewonnen en gedeeld gewonnen spellen. De punten (bijvoorbeeld 2 en 1) bepaalt de client.
 create view public.standings with (security_invoker = true) as
@@ -112,7 +130,7 @@ grant select on public.standings to authenticated;
 
 -- ---- de functies ----
 -- Foutcodes: 28000 niet aangemeld, 42501 niet toegestaan, P0002 niet gevonden, 22023 ongeldige invoer, 23505 bestaat al,
--- 55000 kan nu niet (verkeerde stand van het spel).
+-- 55000 kan nu niet (verkeerde stand van het spel, of een limiet bereikt).
 
 create function public.create_group(p_name text, p_my_name text) returns jsonb
 language plpgsql security definer set search_path = '' as $$
@@ -125,6 +143,9 @@ begin
   if v_uid is null then raise exception 'Niet aangemeld.' using errcode = '28000'; end if;
   if char_length(v_name) not between 1 and 40 then raise exception 'De naam van de groep moet 1 tot 40 tekens lang zijn.' using errcode = '22023'; end if;
   if char_length(v_me) not between 1 and 14 then raise exception 'Je naam moet 1 tot 14 tekens lang zijn.' using errcode = '22023'; end if;
+  if (select count(*) from public.group_members where user_id = v_uid and is_owner) >= 5 then
+    raise exception 'Je hebt al 5 groepen gemaakt.' using errcode = '55000';
+  end if;
   loop
     v_try := v_try + 1;
     select string_agg(substr('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789', 1 + floor(random() * 36)::int, 1), '') into v_code from generate_series(1, 5);
@@ -139,7 +160,7 @@ begin
   return jsonb_build_object('group_id', v_group, 'code', v_code, 'member_id', v_member);
 end $$;
 
-create function public.join_group(p_code text, p_my_name text) returns jsonb
+create function public.join_group(p_code text, p_my_name text, p_claim text default null) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
   v_uid uuid := auth.uid();
@@ -155,9 +176,13 @@ begin
   select * into v_member from public.group_members where group_id = v_group.id and lower(name) = lower(v_me) for update;
   if found then
     if v_member.user_id is not null then
-      raise exception 'Deze naam is al in gebruik. Vraag de eigenaar van de groep om je los te koppelen en probeer het opnieuw.' using errcode = '23505';
+      raise exception 'Deze naam is al in gebruik. Vraag de eigenaar van de groep om je los te koppelen en om een koppelcode.' using errcode = '23505';
+    end if;
+    if not exists (select 1 from public.member_claims where member_id = v_member.id and code = upper(btrim(coalesce(p_claim, ''))) and expires_at > now()) then
+      raise exception 'Voor deze naam is een koppelcode nodig: die ontbreekt, klopt niet of is verlopen. Vraag de eigenaar van de groep erom.' using errcode = '42501';
     end if;
     update public.group_members set user_id = v_uid where id = v_member.id;
+    delete from public.member_claims where member_id = v_member.id;
   else
     if (select count(*) from public.group_members where group_id = v_group.id) >= 20 then
       raise exception 'Deze groep zit vol (20 leden).' using errcode = '55000';
@@ -169,7 +194,7 @@ end $$;
 
 create function public.unlink_member(p_member uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
-declare v_uid uuid := auth.uid(); v_m public.group_members;
+declare v_uid uuid := auth.uid(); v_m public.group_members; v_claim text; v_until timestamptz := now() + interval '3 days';
 begin
   if v_uid is null then raise exception 'Niet aangemeld.' using errcode = '28000'; end if;
   select * into v_m from public.group_members where id = p_member for update;
@@ -178,8 +203,11 @@ begin
     raise exception 'Alleen de eigenaar van de groep kan een lid loskoppelen.' using errcode = '42501';
   end if;
   if v_m.user_id = v_uid then raise exception 'Je kunt jezelf niet loskoppelen.' using errcode = '22023'; end if;
+  select string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 1 + floor(random() * 32)::int, 1), '') into v_claim from generate_series(1, 6);
   update public.group_members set user_id = null where id = p_member;
-  return jsonb_build_object('result', 'unlinked');
+  insert into public.member_claims (member_id, code, expires_at) values (p_member, v_claim, v_until)
+    on conflict (member_id) do update set code = excluded.code, expires_at = excluded.expires_at;
+  return jsonb_build_object('result', 'unlinked', 'claim_code', v_claim, 'expires_at', v_until);
 end $$;
 
 create function public.create_game(p_group uuid) returns jsonb
@@ -313,6 +341,7 @@ begin
   select outcome into v_out from public.game_players where game_id = p_game and member_id = v_me;
   if v_out is null or v_out not in ('win', 'shared') then raise exception 'Alleen een winnaar kan een regel omzetten.' using errcode = '42501'; end if;
   if p_rule_id is null or p_rule_id !~ '^[A-Za-z0-9_-]{1,60}$' or p_on is null then raise exception 'Ongeldige regelkeuze.' using errcode = '22023'; end if;
+  if not exists (select 1 from public.rule_catalog where id = p_rule_id) then raise exception 'Onbekende regel: %.', p_rule_id using errcode = '22023'; end if;
   if exists (select 1 from public.rule_changes where game_id = p_game) then raise exception 'Voor dit spel is al een regel omgezet.' using errcode = '23505'; end if;
   update public.groups set rules = jsonb_set(rules, array[p_rule_id], to_jsonb(p_on), true) where id = v_g.group_id;
   insert into public.rule_changes (group_id, game_id, member_id, rule_id, turned_on) values (v_g.group_id, p_game, v_me, p_rule_id, p_on);
