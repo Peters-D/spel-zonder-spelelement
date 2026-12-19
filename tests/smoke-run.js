@@ -2827,6 +2827,53 @@ let liveChecked = 0;
   if (JSON.stringify(zero) !== JSON.stringify(['unknown', 0, 0])) fail('met limiet 0 wordt er niets gespeeld: ' + JSON.stringify(zero));
 }
 
+// ---- stappenteller per speler (steps.js) ----
+{
+  const fail = t => failures.push('stappenteller: ' + t);
+  const J = v => JSON.stringify(v);
+  const r = code => JSON.parse(run('JSON.stringify(' + code + ')'));
+  const M = ['a', 'b', 'c'];
+  // De tafel staat op de laagste teller; een ontbrekende teller telt als 0.
+  if (r(`stepsTable({ a: 3, b: 2, c: 5 }, ${J(M)})`) !== 2) fail('de tafel hoort op de laagste teller te staan');
+  if (r(`stepsTable({ a: 3 }, ${J(M)})`) !== 0) fail('een speler zonder teller telt als 0');
+  if (r(`stepsTable({ a: 3 }, [])`) !== 0) fail('zonder spelers is de tafelstap 0');
+  if (r(`stepsTable({ a: 3, b: 2, c: 0 }, ['a', 'b'])`) !== 2) fail('wie niet meer meedoet telt niet mee');
+  if (r(`stepsTable({ a: -1, b: 2.5, c: 'x' }, ${J(M)})`) !== 0) fail('een ongeldige teller telt als 0');
+  // Bevestigen: alleen eigen teller, hoogstens één stap voor de tafel uit, en de invoer blijft ongewijzigd.
+  if (r(`stepsConfirm({ a: 0, b: 0, c: 0 }, 'a', ${J(M)})`).a !== 1) fail('een stap bevestigen verhoogt de eigen teller');
+  if (r(`stepsConfirm({ a: 1, b: 0, c: 0 }, 'a', ${J(M)})`) !== null) fail('wie al een stap voor is, wacht op de anderen');
+  if (r(`stepsConfirm({ a: 0 }, 'z', ${J(M)})`) !== null) fail('wie niet meedoet mag niet bevestigen');
+  if (r(`stepsConfirm({ a: 100000, b: 100000, c: 100000 }, 'a', ${J(M)})`) !== null) fail('de grens van de teller wordt bewaakt');
+  if (J(r(`(() => { const c = { a: 0, b: 0, c: 0 }; stepsConfirm(c, 'a', ${J(M)}); return c; })()`)) !== J({ a: 0, b: 0, c: 0 })) fail('de oude tellers mogen niet veranderen');
+  if (J(r(`stepsConfirm({ a: 0, b: 0, c: 0 }, 'a', ${J(M)})`)) !== J({ a: 1, b: 0, c: 0 })) fail('alleen de eigen teller verandert');
+  if (J(r(`stepsWaitingFor({ a: 2, b: 1, c: 1 }, ${J(M)})`)) !== J(['b', 'c'])) fail('wachten op wie op de laagste teller staat');
+  // Verdwijnt de speler die nog moest bevestigen, dan gaat de tafel verder.
+  if (r(`stepsTable({ a: 2, b: 2, c: 1 }, ${J(M)})`) !== 1 || r(`stepsTable({ a: 2, b: 2, c: 1 }, ['a', 'b'])`) !== 2) fail('de tafel hoort verder te gaan als de laatste wachtende vertrekt');
+  // De volgorde van klikken maakt niet uit: willekeurige volgordes (vaste generator) bereiken dezelfde tafelstap.
+  const interleave = seed => r(`(() => {
+    let x = ${seed}; const rnd = () => (x = (x * 1664525 + 1013904223) % 4294967296) / 4294967296;
+    const M = ${J(M)}; let c = {}, table = 0;
+    while (table < 40){
+      const id = M[Math.floor(rnd() * M.length)];
+      const n = stepsConfirm(c, id, M); if (n) c = n;
+      table = stepsTable(c, M);
+    }
+    return { table, max: Math.max(...M.map(id => c[id] || 0)) };
+  })()`);
+  const outs = [1, 2, 3, 4, 5].map(interleave);
+  if (!outs.every(o => o.table === 40 && o.max <= 41)) fail('elke volgorde moet op dezelfde tafelstap uitkomen, en niemand mag meer dan één stap voor lopen: ' + J(outs));
+  // Samen met de spelkern: de stand na N stappen is dezelfde, of je ze in één keer naspeelt of in stukjes (een apparaat dat achterloopt).
+  document.getElementById('seedInput').value = '7777';
+  for (const id of RULE_IDS) document.getElementById(id + 'Input').checked = RULE_SETS['standard'][id];
+  const total = 120;
+  const step = "() => { if (phase === 'game-over' || phase === 'cycle-over') return false; advance(); }";
+  const full = r(`(() => { dealNewGame(); launchGame(); stepsReplay(0, ${total}, ${step}); return { phase, decks: game.players.map(p => p.deck.length), pot: game.pot.length }; })()`);
+  const parts = r(`(() => { dealNewGame(); launchGame(); let at = 0; for (const t of [1, 7, 8, 50, ${total}]) at = stepsReplay(at, t, ${step}); return { phase, decks: game.players.map(p => p.deck.length), pot: game.pot.length }; })()`);
+  if (J(full) !== J(parts)) fail('naspelen in stukjes geeft een andere stand dan in één keer: ' + J(full) + ' tegen ' + J(parts));
+  if (r(`(() => { dealNewGame(); launchGame(); return stepsReplay(0, 5, () => false); })()`) !== 0) fail('naspelen stopt zodra het spel niet verder kan');
+  if (full.decks.reduce((a, b) => a + b, 0) + full.pot > 52) fail('er zijn kaarten bijgekomen: ' + J(full));
+}
+
 // ---- doorspoelen en de statistieken (controls.js, stats.js) ----
 {
   const fail = t => failures.push('doorspoelen: ' + t);
