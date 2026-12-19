@@ -12,3 +12,6 @@
 
 ## Wat is NIET gecontroleerd
 <!-- Eerlijk overzicht: bv. alleen headless getest, geen mobiel scherm, geen screenreader. -->
+
+## Documentatie
+<!-- Is de documentatie bijgewerkt (README, docs/multiplayer.md)? Zo niet: waarom is dat niet nodig? -->

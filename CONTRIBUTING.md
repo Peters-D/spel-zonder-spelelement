@@ -8,7 +8,7 @@ Dit is de werkwijze voor mensen en AI-assistenten. De harde afspraken staan in [
 - Werk op een eigen branch, nooit rechtstreeks op `main`. Eén onderwerp per branch en per PR.
 
 ## 2. De pull request
-Het sjabloon (`.github/pull_request_template.md`) heeft vijf kopjes. Vul ze eerlijk in:
+Het sjabloon (`.github/pull_request_template.md`) heeft zes kopjes. Vul ze eerlijk in:
 
 | Kopje | Wat erin staat |
 |---|---|
@@ -17,6 +17,7 @@ Het sjabloon (`.github/pull_request_template.md`) heeft vijf kopjes. Vul ze eerl
 | **Risico** | Wat kan stuk gaan, en welk bestaand gedrag verandert. |
 | **Hoe te controleren** | De stappen om het zelf te testen (lokaal, browser, CI), met de commando's. |
 | **Wat is NIET gecontroleerd** | Een eerlijk overzicht: alleen headless getest, geen echte twee apparaten, enzovoort. |
+| **Documentatie** | Is de documentatie bijgewerkt (README, `docs/multiplayer.md`)? Zo niet: waarom is dat niet nodig? Documentatie die niet meer klopt, is erger dan geen. |
 
 Is een PR (deels) door een AI geschreven, laat dan de afsluiting staan die de tool toevoegt, en zet in de PR wat de AI deed en wat een mens controleerde.
 
@@ -69,7 +70,7 @@ Niet door mij gecontroleerd:
 - Een AI maakt geen PR en mergt niets zonder opdracht van de eigenaar, en past de Supabase-database niet aan zonder uitdrukkelijk verzoek.
 - Een AI-review is geen goedkeuring. Wie hem plaatst of overneemt, blijft verantwoordelijk voor de inhoud.
 - Wil je een AI iets laten doen in de repository (een workflow, een bot), beperk dan wie hem kan starten, en geef hem geen schrijfrechten die iedereen kan gebruiken.
-- Geef een AI de context: wijs hem naar [AGENTS.md](AGENTS.md) en dit bestand.
+- Geef een AI de context: wijs hem naar [AGENTS.md](AGENTS.md) en dit bestand. Claude Code leest `CLAUDE.md`, Copilot `.github/copilot-instructions.md` en Gemini CLI `GEMINI.md`; die bestanden verwijzen alleen naar `AGENTS.md`. Een andere tool leest ze misschien niet vanzelf: wijs hem er dan zelf naar.
 
 ## 7. Wijzigingen aan de database (Supabase)
 De database wordt nooit door een script in de repository vanzelf aangepast. Het proces:

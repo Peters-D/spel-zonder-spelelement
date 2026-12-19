@@ -35,4 +35,4 @@ cd tests/browser && npm ci && npx playwright install chromium && node run.js   #
 - `node tests/smoke.js --update` schrijft de vastgelegde uitkomsten opnieuw (`tests/expected.json`, `tests/rule-snapshot.json`). Doe dat alleen bewust en bekijk het verschil: er mag alleen veranderen wat je wilde veranderen.
 
 ## Pull requests en reviews
-Het PR-sjabloon, de manier van reviewen (met het vaste formaat), gestapelde PR's en mergen staan in [CONTRIBUTING.md](CONTRIBUTING.md). Kort: een PR heeft de kopjes Wat, Waarom, Risico, Hoe te controleren en Wat is NIET gecontroleerd; een review noemt per punt of het is gecontroleerd, aanbevolen, optioneel of een mening.
+Het PR-sjabloon, de manier van reviewen (met het vaste formaat), gestapelde PR's en mergen staan in [CONTRIBUTING.md](CONTRIBUTING.md). Kort: een PR heeft de kopjes Wat, Waarom, Risico, Hoe te controleren, Wat is NIET gecontroleerd en Documentatie; een review noemt per punt of het is gecontroleerd, aanbevolen, optioneel of een mening.
