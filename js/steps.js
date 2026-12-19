@@ -44,6 +44,7 @@ function stepsConfirm(counters, id, members){
 }
 
 // Wie moet de tafel nog bevestigen om verder te gaan? De spelers die op de laagste teller staan.
+// Staan alle tellers gelijk, dan zijn dat alle spelers: iedereen moet dan de volgende stap nog bevestigen.
 function stepsWaitingFor(counters, members){
   const low = stepsTable(counters, members);
   return members.filter(id => (counters && stepsValid(counters[id]) ? counters[id] : 0) === low);
