@@ -313,7 +313,29 @@ groupsEl('groupsJoinBtn').addEventListener('click', () => groupsEnter(async () =
   const claim = groupsEl('groupsClaim').value.trim();
   return groupsRpc('join_group', { p_code: groupsEl('groupsCode').value.trim(), p_my_name: onlineName(groupsEl('groupsName').value), p_claim: claim || null });
 }));
-groupsEl('groupsNewGameBtn').addEventListener('click', () => groupsAction(() => groupsRpc('create_game', { p_group: groupsGroupId })));
+// Een nieuw spel in de groep: pas als het vorige is afgesloten (de uitslag staat dan in de database) en er niet al een nieuw spel wacht.
+function groupsNewGame(){
+  const game = groupsSnap && groupsSnap.game;
+  if (game && game.status === 'lobby') return Promise.reject(new Error('Er wacht al een nieuw spel. Doe daaraan mee.'));
+  if (game && game.status === 'playing') return Promise.reject(new Error('Het huidige spel is nog bezig. De uitslag moet eerst zijn opgeslagen.'));
+  return groupsRpc('create_game', { p_group: groupsGroupId });
+}
+
+// Het spel verlaten kan alleen zolang het nog niet is gestart (leave_game weigert anders). Is het daarna leeg, dan verdwijnt het.
+function groupsLeaveGame(){
+  const game = groupsSnap && groupsSnap.game;
+  if (!game) return Promise.reject(new Error('Er is nog geen spel in deze groep.'));
+  if (game.status !== 'lobby') return Promise.reject(new Error('Een gestart spel kun je niet verlaten.'));
+  return groupsRpc('leave_game', { p_game: game.id });
+}
+
+// "Volgend spel" na het einde van een groepsspel (winner-rule.js): maakt het volgende spel in de lobby van de groep.
+function groupsNextGame(){
+  return groupsAction(groupsNewGame);
+}
+
+groupsEl('groupsNewGameBtn').addEventListener('click', () => groupsAction(groupsNewGame));
+groupsEl('groupsLeaveGameBtn').addEventListener('click', () => groupsAction(groupsLeaveGame));
 groupsEl('groupsJoinGameBtn').addEventListener('click', () => groupsAction(() => {
   if (!groupsSnap || !groupsSnap.game) throw new Error('Er is nog geen spel in deze groep.');
   return groupsRpc('join_game', { p_game: groupsSnap.game.id });

@@ -60,7 +60,7 @@ function showWinnerRuleChoice(winner, winnerIds){
   nextBtn.textContent = 'Volgend spel ▶';
   nextBtn.addEventListener('click', () => {
     if (typeof onlineIsActive === 'function' && onlineIsActive()) onlineStartNextGame();
-    else if (typeof groupsIsActive === 'function' && groupsIsActive()) groupsSetStatus('Een volgend spel in een groep kan hier nog niet.', true);
+    else if (typeof groupsIsActive === 'function' && groupsIsActive()) groupsNextGame();
     else startNextGame();
   });
   if (winnerChoiceDone){ // in dit spel is al gekozen (het einde is opnieuw bereikt na "stap terug")
