@@ -3003,8 +3003,9 @@ asyncTests.push(async () => {
       const me = db.players.find(p => p.member_id === globalThis.__me);
       if (fn === 'finish_game'){
         if (!me) return Promise.resolve({ data: null, error: { message: 'Je doet niet mee aan dit spel.' } });
+        if (db.noDraw && args.p_winners.length === 0) return Promise.resolve({ data: null, error: { message: 'Er moet minstens één winnaar zijn.' } });
         if (db.failFinish){ db.failFinish--; return Promise.resolve({ data: null, error: { message: 'Mislukt.' } }); }
-        if (db.game.status === 'finished') return Promise.resolve({ data: { result: 'already' }, error: null });
+        if (db.game.status === 'finished' || db.finished) return Promise.resolve({ data: { result: 'already' }, error: null });
         db.game.status = 'finished'; db.finished = args;
         return Promise.resolve({ data: { result: 'finished' }, error: null });
       }
@@ -3046,9 +3047,14 @@ asyncTests.push(async () => {
   if (sent && (sent.p_rounds !== ref.rounds || sent.p_battles !== ref.battles)) fail('rondes en battles kloppen niet: ' + J([sent.p_rounds, sent.p_battles]) + ' tegen ' + J([ref.rounds, ref.battles]));
   if (sent && sent.p_game !== 'g2') fail('de uitslag hoort bij dit spel');
   if (run('__db.game.status') !== 'finished') fail('het spel hoort afgelopen te zijn in de database');
-  // Een tweede apparaat ziet een afgelopen spel: het begint niet opnieuw en meldt niets.
+  // Een apparaat dat later komt, ziet een afgelopen spel: het speelt het na (terugkijken), maar meldt en bevestigt niets.
+  run('__db.calls.length = 0; groupsLocalStep = 0; groupsStartedGame = null');
   await device('A');
-  if (finishCalls() !== 1) fail('een afgelopen spel hoort niet opnieuw gemeld te worden');
+  if (run('phase') !== 'game-over' || run('groupsStartedGame') !== 'g2') fail('een afgelopen spel hoort te worden nagespeeld tot het einde');
+  if (run('__db.calls.length') !== 0) fail('terugkijken mag niets melden of bevestigen: ' + J(run('__db.calls')));
+  if (run('groupsLocalStep') !== ref.n) fail('terugkijken hoort op de laatste stap te eindigen, niet op ' + run('groupsLocalStep'));
+  if (run('groupsCanAdvance()') !== false) fail('in een afgesloten spel mag niemand nog een stap bevestigen');
+  run(`__db.calls.push(['finish_game', 'eerder'])`);
   // Een mislukte melding blokkeert het apparaat; opnieuw synchroniseren probeert het nog eens.
   run(`__db.game.status = 'playing'; __db.finished = null; __db.failFinish = 1; __db.calls.length = 0`);
   await device('C');
@@ -3066,9 +3072,143 @@ asyncTests.push(async () => {
   run(`__db.game.status = 'playing'; __db.calls.length = 0`);
   await Promise.all([run('groupsMaybeFinish()'), run('groupsMaybeFinish()')]);
   if (finishCalls() !== 0) fail('een tweede melding voor hetzelfde spel hoort niet te volgen');
-  run(`__db.game.status = 'playing'; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = []`);
-  await run('groupsMaybeFinish()');
-  if (finishCalls() !== 0) fail('bij een gelijkspel (geen winnaar) hoort er niets gemeld te worden');
+  // Een gelijkspel (niemand wint) wordt gemeld met een lege lijst. Kent de database dat nog niet, dan blokkeert het apparaat niet.
+  run(`__db.game.status = 'playing'; __db.finished = null; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = []; __db.noDraw = true`);
+  await run('groupsRefresh()'); await run('groupsLastFinish');
+  if (finishCalls() !== 1 || J(run('__db.calls[0][1].p_winners')) !== '[]' || run('__db.calls[0][1].p_shared') !== false) fail('een gelijkspel hoort met een lege lijst winnaars gemeld te worden');
+  if (run('groupsFailed') || !/zonder winnaar/.test(run('groupsStatus.textContent'))) fail('een database zonder gelijkspel-ondersteuning hoort een melding te geven, geen blokkade: ' + run('groupsStatus.textContent'));
+  if (run('__db.game.status') !== 'playing') fail('zonder ondersteuning blijft het spel open');
+  run(`__db.noDraw = false; __db.calls.length = 0; groupsFinishedGame = null`);
+  await run('groupsRefresh()'); await run('groupsLastFinish');
+  if (run('__db.game.status') !== 'finished' || run('groupsFailed')) fail('met ondersteuning hoort een gelijkspel het spel af te sluiten');
+  // Gedeelde winnaars: elk stoelnummer wordt het lid op die stoel (stoel 2 is C, stoel 0 is A), de volgorde blijft die van endGame, en de melding is een gedeelde winst.
+  run(`__db.game.status = 'playing'; __db.finished = null; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = [2, 0]`);
+  await run('groupsRefresh()'); run('groupsFinishedGame = null'); await run('groupsMaybeFinish()');
+  const shared = run('__db.finished');
+  if (!shared || J(shared.p_winners) !== J(['C', 'A']) || shared.p_shared !== true) fail('gedeelde winnaars horen als lijst met p_shared waar gemeld te worden: ' + J(shared));
+  // Een winnaar zonder stoel in dit spel (stoelnummer buiten de tafel) wordt niet gemeld.
+  run(`__db.game.status = 'playing'; __db.finished = null; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = [0, 5]`);
+  await run('groupsRefresh()'); run('groupsFinishedGame = null'); await run('groupsMaybeFinish()');
+  if (finishCalls() !== 0) fail('een winnaar die niet aan tafel zit mag niet gemeld worden');
+  // (groupsRefresh meldt zelf al via groupsLastFinish; de aanroep van groupsMaybeFinish erna is een tweede melding die de database met already afhandelt.)
+  // Gelijktijdig melden: twee apparaten zien het spel nog open en melden allebei. De database houdt de eerste melding; de tweede krijgt
+  // "already" en dat is geen fout: het apparaat blokkeert niet.
+  run(`__db.game.status = 'playing'; __db.finished = null; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = [${ref.winners[0]}]`);
+  await run('groupsRefresh()'); run('groupsFinishedGame = null'); await run('groupsMaybeFinish()');
+  const first = run('__db.finished');
+  run(`__db.game.status = 'playing'; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = [${(ref.winners[0] + 1) % 3}]`);
+  await run('groupsRefresh()'); run('groupsFinishedGame = null'); await run('groupsMaybeFinish()');
+  if (run('groupsFailed')) fail('"already" van de database hoort geen fout te zijn');
+  if (J(run('__db.finished')) !== J(first)) fail('de eerste melding hoort te blijven staan, niet overschreven te worden door een tweede apparaat');
+});
+
+// ---- groepsspel: de regelkeuze van de winnaar (choose_rule, groups.js) ----
+asyncTests.push(async () => {
+  const fail = t => failures.push('groepsspel regelkeuze: ' + t);
+  run(`(() => {
+    const db = { members: ['A', 'B'].map((id, i) => ({ id, group_id: 'grp', name: ['Anna', 'Bas'][i], user_id: 'u' + i, is_owner: i === 0 })),
+      game: { id: 'g1', group_id: 'grp', number: 1, status: 'playing', seed: 's', settings: {} },
+      players: [{ game_id: 'g1', member_id: 'A', seat: 0, steps: 9 }, { game_id: 'g1', member_id: 'B', seat: 1, steps: 9 }], changes: [], calls: [], gamesReads: 0, finishAtRead: 0 };
+    const from = name => { let rows = null; const q = {
+      select(){ return q; }, eq(col, val){ rows = (rows || table(name)).filter(r => r[col] === val); return q; }, order(){ return q; }, limit(){ return q; },
+      then(res, rej){ if (name === 'games' && ++db.gamesReads === db.finishAtRead) db.game.status = 'finished';
+        return Promise.resolve({ data: (rows || table(name)).map(r => Object.assign({}, r)), error: null }).then(res, rej); } }; return q; };
+    const table = name => name === 'group_members' ? db.members : name === 'games' ? [db.game] : name === 'rule_changes' ? db.changes : db.players;
+    const rpc = (fn, args) => {
+      db.calls.push([fn, args]);
+      if (fn !== 'choose_rule') return Promise.resolve({ data: null, error: { message: 'Niet toegestaan.' } });
+      if (db.game.status !== 'finished') return Promise.resolve({ data: null, error: { message: 'Het spel is nog niet afgelopen.' } });
+      if (db.changes.length) return Promise.resolve({ data: null, error: { message: 'Voor dit spel is al een regel omgezet.' } });
+      db.changes.push({ game_id: 'g1', member_id: globalThis.__me, rule_id: args.p_rule_id, turned_on: args.p_on });
+      return Promise.resolve({ data: { rules: {} }, error: null });
+    };
+    globalThis.__db = db; globalThis.__me = 'A';
+    onlineClientInstance = { from, rpc, channel(){ const c = { on(){ return c; }, subscribe(){ return c; } }; return c; }, removeChannel(){} };
+    groupsMeId = 'A'; groupsGroupId = 'grp'; groupsStarted = false; groupsStartedGame = null; groupsSnap = null; groupsChoiceWaitMs = 0; groupsLastFinish = null;
+  })()`);
+  const calls = () => run('__db.calls.filter(c => c[0] === "choose_rule").length');
+  const status = () => run('groupsStatus.textContent');
+  // Alleen een winnaar kiest: wie op de stoel van een winnaar zit.
+  run(`groupsSnap = { game: __db.game, players: __db.players, names: {}, change: null }`);
+  if (!run('groupsCanChooseWinnerRule([0])') || run('groupsCanChooseWinnerRule([1])') || !run('groupsCanChooseWinnerRule([1, 0])') || run('groupsCanChooseWinnerRule([])')) fail('alleen de speler op een winnaarsstoel mag kiezen');
+  run('groupsMeId = "X"');
+  if (run('groupsCanChooseWinnerRule([0, 1])')) fail('wie niet meespeelt, mag niet kiezen');
+  run('groupsMeId = "A"');
+  // De keuze wacht tot het spel is afgesloten (hier bij de derde keer lezen) en gaat dan naar de database.
+  run('__db.finishAtRead = 3');
+  if (await run('groupsWinnerRuleChosen("battleFirst", true)') !== true) fail('een opgeslagen keuze geeft true terug');
+  if (calls() !== 1 || run('__db.game.status') !== 'finished') fail('de keuze hoort pas na het afsluiten te worden opgeslagen, niet ' + calls() + ' keer');
+  if (!/staat in het volgende spel aan, gekozen door Anna/.test(status())) fail('de uitkomst hoort in de melding te staan: ' + status());
+  // Een tweede keuze voor hetzelfde spel weigert de database; de melding zegt dat.
+  if (await run('groupsWinnerRuleChosen("twoBeatsAce", false)') !== false) fail('een geweigerde keuze geeft false terug (de tegels blijven staan)');
+  if (!/al een regel omgezet/.test(status()) || run('__db.changes.length') !== 1) fail('een tweede keuze hoort geweigerd te worden: ' + status());
+  // Wordt het spel nooit afgesloten, dan geeft het apparaat het op met een duidelijke melding en vraagt de database niets.
+  run(`__db.game.status = 'playing'; __db.changes.length = 0; __db.calls.length = 0; __db.finishAtRead = 0`);
+  if (await run('groupsWinnerRuleChosen("battleFirst", true)') !== false) fail('zonder afsluiten geeft de keuze false terug');
+  if (calls() !== 0 || !/nog niet afgesloten/.test(status())) fail('zonder afsluiten hoort er niets opgeslagen te worden: ' + status());
+});
+
+// ---- groepsspel: een spel verlaten en een volgend spel beginnen (groups.js) ----
+asyncTests.push(async () => {
+  const fail = t => failures.push('groepsspel vertrekken en volgend spel: ' + t);
+  run(`(() => {
+    const db = { members: ['A', 'B'].map((id, i) => ({ id, group_id: 'grp', name: ['Anna', 'Bas'][i], user_id: 'u' + i, is_owner: i === 0 })),
+      games: [{ id: 'g1', group_id: 'grp', number: 1, status: 'lobby', seed: null, settings: {} }],
+      players: [{ game_id: 'g1', member_id: 'A', seat: null, steps: 0 }, { game_id: 'g1', member_id: 'B', seat: null, steps: 0 }], calls: [] };
+    const from = name => { let rows = null, desc = false, limit = null; const q = {
+      select(){ return q; }, eq(col, val){ rows = (rows || (name === 'group_members' ? db.members : name === 'games' ? db.games : db.players)).filter(r => r[col] === val); return q; },
+      order(col, o){ desc = !!o && o.ascending === false; return q; }, limit(n){ limit = n; return q; },
+      then(res, rej){ let out = (rows || []).map(r => Object.assign({}, r)); if (desc) out.sort((a, b) => b.number - a.number); if (limit) out = out.slice(0, limit); return Promise.resolve({ data: out, error: null }).then(res, rej); } }; return q; };
+    const rpc = (fn, args) => {
+      db.calls.push([fn, args]);
+      if (fn === 'leave_game'){
+        const g = db.games.find(x => x.id === args.p_game);
+        if (!g) return Promise.resolve({ data: { result: 'absent' }, error: null });
+        if (g.status !== 'lobby') return Promise.resolve({ data: null, error: { message: 'Een gestart spel kun je niet verlaten.' } });
+        db.players = db.players.filter(p => !(p.game_id === g.id && p.member_id === globalThis.__me));
+        if (!db.players.some(p => p.game_id === g.id)){ db.games = db.games.filter(x => x.id !== g.id); return Promise.resolve({ data: { result: 'deleted' }, error: null }); }
+        return Promise.resolve({ data: { result: 'left' }, error: null });
+      }
+      if (fn === 'create_game'){
+        const number = Math.max(0, ...db.games.map(x => x.number)) + 1;
+        db.games.push({ id: 'g' + number, group_id: 'grp', number, status: 'lobby', seed: null, settings: {} });
+        db.players.push({ game_id: 'g' + number, member_id: globalThis.__me, seat: null, steps: 0 });
+        return Promise.resolve({ data: { game_id: 'g' + number, number }, error: null });
+      }
+      return Promise.resolve({ data: null, error: { message: 'Niet toegestaan.' } });
+    };
+    globalThis.__db = db; globalThis.__me = 'A';
+    onlineClientInstance = { from, rpc, channel(){ const c = { on(){ return c; }, subscribe(){ return c; } }; return c; }, removeChannel(){} };
+    groupsMeId = 'A'; groupsGroupId = 'grp'; groupsStarted = false; groupsStartedGame = null; groupsSnap = null;
+  })()`);
+  const calls = name => run(`__db.calls.filter(c => c[0] === "${name}").length`);
+  const status = () => run('groupsStatus.textContent');
+  await run('groupsRefresh()');
+  // Een nieuw spel kan niet zolang er al een wacht.
+  await run('groupsAction(groupsNewGame)');
+  if (calls('create_game') !== 0 || !/wacht al een nieuw spel/.test(status())) fail('met een spel in de lobby hoort een nieuw spel geweigerd te worden: ' + status());
+  // Vertrekken uit de lobby: Anna gaat weg, Bas blijft, het spel blijft bestaan.
+  await run('groupsAction(groupsLeaveGame)');
+  if (calls('leave_game') !== 1 || run('__db.players.filter(p => p.game_id === "g1").length') !== 1) fail('Anna hoort uit het spel te zijn, Bas blijft');
+  if (run('groupsSnap.players.some(p => p.member_id === "A")')) fail('de stand hoort Anna niet meer te tonen');
+  // Bas vertrekt ook: het lege spel verdwijnt en de stand heeft geen spel meer.
+  run('globalThis.__me = "B"; groupsMeId = "B"');
+  await run('groupsAction(groupsLeaveGame)');
+  if (run('__db.games.length') !== 0 || run('groupsSnap.game') !== null) fail('een leeg spel hoort te verdwijnen');
+  // Een gestart spel kun je niet verlaten; het apparaat vraagt het de database niet eens.
+  run(`__db.games.push({ id: 'g1', group_id: 'grp', number: 1, status: 'playing', seed: 's', settings: {} }); __db.calls.length = 0`);
+  run('groupsSnap = { game: __db.games[0], players: [], names: {} }');
+  await run('groupsAction(groupsLeaveGame)');
+  if (calls('leave_game') !== 0 || !/kun je niet verlaten/.test(status())) fail('vertrekken uit een gestart spel hoort geweigerd te worden: ' + status());
+  // Volgend spel: niet zolang het huidige nog bezig is; wel als het is afgesloten.
+  await run('groupsAction(groupsNewGame)');
+  if (calls('create_game') !== 0 || !/nog bezig/.test(status())) fail('een nieuw spel tijdens een lopend spel hoort geweigerd te worden: ' + status());
+  run(`__db.games[0].status = 'finished'; __db.players.push({ game_id: 'g1', member_id: 'A', seat: 0, steps: 5 }, { game_id: 'g1', member_id: 'B', seat: 1, steps: 5 })`);
+  run('globalThis.__me = "A"; groupsMeId = "A"; groupsStarted = true; groupsStartedGame = "g1"');
+  await run('groupsRefresh()');
+  await run('groupsNextGame()');
+  if (calls('create_game') !== 1 || run('groupsSnap.game.number') !== 2 || run('groupsSnap.game.status') !== 'lobby') fail('na het einde hoort "Volgend spel" een nieuw spel in de lobby te maken');
+  if (run('groupsStartedGame') !== 'g1') fail('het afgesloten spel blijft op het bord tot het volgende spel begint');
 });
 
 // ---- het archief van een groep (archive.js) ----
