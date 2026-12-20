@@ -3003,6 +3003,7 @@ asyncTests.push(async () => {
       const me = db.players.find(p => p.member_id === globalThis.__me);
       if (fn === 'finish_game'){
         if (!me) return Promise.resolve({ data: null, error: { message: 'Je doet niet mee aan dit spel.' } });
+        if (db.noDraw && args.p_winners.length === 0) return Promise.resolve({ data: null, error: { message: 'Er moet minstens één winnaar zijn.' } });
         if (db.failFinish){ db.failFinish--; return Promise.resolve({ data: null, error: { message: 'Mislukt.' } }); }
         if (db.game.status === 'finished' || db.finished) return Promise.resolve({ data: { result: 'already' }, error: null });
         db.game.status = 'finished'; db.finished = args;
@@ -3071,9 +3072,15 @@ asyncTests.push(async () => {
   run(`__db.game.status = 'playing'; __db.calls.length = 0`);
   await Promise.all([run('groupsMaybeFinish()'), run('groupsMaybeFinish()')]);
   if (finishCalls() !== 0) fail('een tweede melding voor hetzelfde spel hoort niet te volgen');
-  run(`__db.game.status = 'playing'; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = []`);
-  await run('groupsMaybeFinish()');
-  if (finishCalls() !== 0) fail('bij een gelijkspel (geen winnaar) hoort er niets gemeld te worden');
+  // Een gelijkspel (niemand wint) wordt gemeld met een lege lijst. Kent de database dat nog niet, dan blokkeert het apparaat niet.
+  run(`__db.game.status = 'playing'; __db.finished = null; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = []; __db.noDraw = true`);
+  await run('groupsRefresh()'); await run('groupsLastFinish');
+  if (finishCalls() !== 1 || J(run('__db.calls[0][1].p_winners')) !== '[]' || run('__db.calls[0][1].p_shared') !== false) fail('een gelijkspel hoort met een lege lijst winnaars gemeld te worden');
+  if (run('groupsFailed') || !/zonder winnaar/.test(run('groupsStatus.textContent'))) fail('een database zonder gelijkspel-ondersteuning hoort een melding te geven, geen blokkade: ' + run('groupsStatus.textContent'));
+  if (run('__db.game.status') !== 'playing') fail('zonder ondersteuning blijft het spel open');
+  run(`__db.noDraw = false; __db.calls.length = 0; groupsFinishedGame = null`);
+  await run('groupsRefresh()'); await run('groupsLastFinish');
+  if (run('__db.game.status') !== 'finished' || run('groupsFailed')) fail('met ondersteuning hoort een gelijkspel het spel af te sluiten');
   // Gedeelde winnaars: elk stoelnummer wordt het lid op die stoel (stoel 2 is C, stoel 0 is A), de volgorde blijft die van endGame, en de melding is een gedeelde winst.
   run(`__db.game.status = 'playing'; __db.finished = null; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = [2, 0]`);
   await run('groupsRefresh()'); run('groupsFinishedGame = null'); await run('groupsMaybeFinish()');
