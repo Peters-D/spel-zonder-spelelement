@@ -82,16 +82,19 @@ async function groupsRefresh(){
   if (members.error) throw members.error;
   if (games.error) throw games.error;
   const game = games.data && games.data[0] || null;
-  let players = [];
+  let players = [], change = null;
   if (game){
     const rows = await client.from('game_players').select('member_id,seat,steps').eq('game_id', game.id);
     if (rows.error) throw rows.error;
     players = groupsValidPlayers(rows.data);
+    const changes = game.status === 'finished' ? await client.from('rule_changes').select('rule_id,turned_on,member_id').eq('game_id', game.id) : { data: [], error: null }; // een keuze kan pas na het einde
+    if (changes.error) throw changes.error;
+    change = (changes.data || []).find(c => c && typeof c.rule_id === 'string' && typeof c.turned_on === 'boolean' && RULES.some(r => r.id === c.rule_id)) || null;
   }
   if (seq !== groupsSeq) return; // er is intussen een nieuwere stand opgehaald
   const names = {};
   for (const m of members.data || []) names[m.id] = String(m.name);
-  groupsApply({ game, players, names });
+  groupsApply({ game, players, names, change });
 }
 
 function groupsSubscribe(){
@@ -102,6 +105,7 @@ function groupsSubscribe(){
     .on('postgres_changes', { event: '*', schema: 'public', table: 'games', filter: 'group_id=eq.' + groupsGroupId }, refresh)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'game_players' }, refresh)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'group_members', filter: 'group_id=eq.' + groupsGroupId }, refresh)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'rule_changes', filter: 'group_id=eq.' + groupsGroupId }, refresh)
     .subscribe();
 }
 
@@ -271,7 +275,11 @@ function groupsRender(){
     if (!groupsFailed && !groupsPending){
       if (snap.game.status === 'lobby') groupsSetStatus('Spel ' + snap.game.number + ' wacht op spelers (' + snap.players.length + ').');
       else if (snap.game.status === 'playing') groupsSetStatus('Spel ' + snap.game.number + ': tafel op stap ' + table + ', dit apparaat op stap ' + groupsLocalStep + '.');
-      else groupsSetStatus('Spel ' + snap.game.number + ' is afgelopen.');
+      else {
+        const rule = snap.change && RULES.find(r => r.id === snap.change.rule_id);
+        const by = rule && snap.names[snap.change.member_id];
+        groupsSetStatus('Spel ' + snap.game.number + ' is afgelopen.' + (rule ? ' ' + rule.title + ' staat in het volgende spel ' + (snap.change.turned_on ? 'aan' : 'uit') + (by ? ', gekozen door ' + by : '') + '.' : ''));
+      }
     }
   }
   if (groupsStarted && typeof setPhase === 'function') setPhase(phase); // laat de knoppen opnieuw bepalen wat mag (zoals online.js)
@@ -313,6 +321,34 @@ groupsEl('groupsJoinBtn').addEventListener('click', () => groupsEnter(async () =
   const claim = groupsEl('groupsClaim').value.trim();
   return groupsRpc('join_group', { p_code: groupsEl('groupsCode').value.trim(), p_my_name: onlineName(groupsEl('groupsName').value), p_claim: claim || null });
 }));
+// Mag dit lid de winnaarsregel kiezen? Alleen een winnaar: de stoel van dit lid staat tussen de winnaars (de database controleert het nog eens).
+function groupsCanChooseWinnerRule(winnerIds){
+  const me = groupsSnap && groupsSnap.players.find(p => p.member_id === groupsMeId);
+  return !!me && me.seat !== null && (winnerIds || []).includes(me.seat);
+}
+
+// De winnaar heeft een regel gekozen. De database neemt de keuze pas aan als het spel is afgesloten; dat gebeurt na de laatste stap van de
+// hele tafel. Daarom wachten we daar even op, in plaats van de keuze te laten vervallen. Geeft true als de keuze is opgeslagen.
+let groupsChoiceWaitMs = 1000;
+async function groupsWinnerRuleChosen(ruleId, on){
+  try {
+    for (let tries = 0; tries < 30; tries++){
+      await groupsLastFinish;
+      await groupsRefresh();
+      if (groupsSnap && groupsSnap.game && groupsSnap.game.status === 'finished') break;
+      groupsSetStatus('Wachten tot het spel is afgesloten voor de regelkeuze…');
+      if (groupsChoiceWaitMs) await new Promise(resolve => setTimeout(resolve, groupsChoiceWaitMs));
+    }
+    if (!groupsSnap || !groupsSnap.game || groupsSnap.game.status !== 'finished') throw new Error('Het spel is nog niet afgesloten, dus de regelkeuze is niet opgeslagen.');
+    await groupsRpc('choose_rule', { p_game: groupsSnap.game.id, p_rule_id: ruleId, p_on: on });
+    await groupsRefresh();
+    return true;
+  } catch (error){
+    groupsSetStatus((error && error.message || String(error)) + ' De regelkeuze is niet opgeslagen.', true);
+    return false;
+  }
+}
+
 // Een nieuw spel in de groep: pas als het vorige is afgesloten (de uitslag staat dan in de database) en er niet al een nieuw spel wacht.
 function groupsNewGame(){
   const game = groupsSnap && groupsSnap.game;

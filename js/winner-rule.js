@@ -70,7 +70,8 @@ function showWinnerRuleChoice(winner, winnerIds){
     return;
   }
   const canChooseOnline = typeof onlineCanChooseWinnerRule !== 'function' || onlineCanChooseWinnerRule(winnerIds || []);
-  if (!canChooseOnline){
+  const canChooseGroup = !(typeof groupsIsActive === 'function' && groupsIsActive()) || groupsCanChooseWinnerRule(winnerIds || []);
+  if (!canChooseOnline || !canChooseGroup){
     intro.textContent = 'Wachten op de winnaar om één regel om te zetten voor het volgende spel.';
     box.appendChild(nextBtn);
     banner.appendChild(box);
@@ -96,9 +97,14 @@ function showWinnerRuleChoice(winner, winnerIds){
     btn.appendChild(next);
     // Voor een schermlezer met pauzes tussen de delen, zodat "Aan wordt: uit" niet als één brij klinkt.
     btn.setAttribute('aria-label', rule.title + ', nu ' + (wasOn ? 'aan' : 'uit') + ', wordt: ' + (wasOn ? 'uit' : 'aan'));
-    btn.addEventListener('click', () => {
+    btn.addEventListener('click', async () => {
       if (done) return;
       done = true;
+      // In een groepsspel telt de keuze pas als de database haar heeft opgeslagen; lukt dat niet, dan blijven de tegels staan en kan de winnaar het opnieuw proberen.
+      if (typeof groupsIsActive === 'function' && groupsIsActive() && !(await groupsWinnerRuleChosen(rule.id, !wasOn))){
+        done = false;
+        return;
+      }
       applyWinnerRuleChoice(rule, !wasOn, winner.name, !!winner.joint);
       if (typeof onlineWinnerRuleChosen === 'function') onlineWinnerRuleChosen(rule.id, !wasOn, winner.name);
       box.innerHTML = '';
