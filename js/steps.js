@@ -8,7 +8,7 @@
 // Wat een "stap" is, bepaalt de aanroeper (bijvoorbeeld één advance() uit js/game.js). Dit bestand weet daar niets van.
 // Het is nog niet aangesloten op het online spelen (js/online.js); zie docs/multiplayer.md.
 
-const STEPS_MAX = 100000; // zelfde grens als het stapnummer in js/online.js
+const STEPS_MAX = 100000; // de ene bron van deze grens; online.js en groups.js gebruiken stepsValid
 
 // Is dit een geldige teller? Een geheel getal van 0 tot en met STEPS_MAX.
 function stepsValid(n){
