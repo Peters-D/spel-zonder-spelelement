@@ -3004,7 +3004,7 @@ asyncTests.push(async () => {
       if (fn === 'finish_game'){
         if (!me) return Promise.resolve({ data: null, error: { message: 'Je doet niet mee aan dit spel.' } });
         if (db.failFinish){ db.failFinish--; return Promise.resolve({ data: null, error: { message: 'Mislukt.' } }); }
-        if (db.game.status === 'finished') return Promise.resolve({ data: { result: 'already' }, error: null });
+        if (db.game.status === 'finished' || db.finished) return Promise.resolve({ data: { result: 'already' }, error: null });
         db.game.status = 'finished'; db.finished = args;
         return Promise.resolve({ data: { result: 'finished' }, error: null });
       }
@@ -3069,6 +3069,25 @@ asyncTests.push(async () => {
   run(`__db.game.status = 'playing'; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = []`);
   await run('groupsMaybeFinish()');
   if (finishCalls() !== 0) fail('bij een gelijkspel (geen winnaar) hoort er niets gemeld te worden');
+  // Gedeelde winnaars: elk stoelnummer wordt het lid op die stoel (stoel 2 is C, stoel 0 is A), de volgorde blijft die van endGame, en de melding is een gedeelde winst.
+  run(`__db.game.status = 'playing'; __db.finished = null; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = [2, 0]`);
+  await run('groupsRefresh()'); run('groupsFinishedGame = null'); await run('groupsMaybeFinish()');
+  const shared = run('__db.finished');
+  if (!shared || J(shared.p_winners) !== J(['C', 'A']) || shared.p_shared !== true) fail('gedeelde winnaars horen als lijst met p_shared waar gemeld te worden: ' + J(shared));
+  // Een winnaar zonder stoel in dit spel (stoelnummer buiten de tafel) wordt niet gemeld.
+  run(`__db.game.status = 'playing'; __db.finished = null; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = [0, 5]`);
+  await run('groupsRefresh()'); run('groupsFinishedGame = null'); await run('groupsMaybeFinish()');
+  if (finishCalls() !== 0) fail('een winnaar die niet aan tafel zit mag niet gemeld worden');
+  // (groupsRefresh meldt zelf al via groupsLastFinish; de aanroep van groupsMaybeFinish erna is een tweede melding die de database met already afhandelt.)
+  // Gelijktijdig melden: twee apparaten zien het spel nog open en melden allebei. De database houdt de eerste melding; de tweede krijgt
+  // "already" en dat is geen fout: het apparaat blokkeert niet.
+  run(`__db.game.status = 'playing'; __db.finished = null; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = [${ref.winners[0]}]`);
+  await run('groupsRefresh()'); run('groupsFinishedGame = null'); await run('groupsMaybeFinish()');
+  const first = run('__db.finished');
+  run(`__db.game.status = 'playing'; __db.calls.length = 0; groupsFinishedGame = null; groupsWinnerIds = [${(ref.winners[0] + 1) % 3}]`);
+  await run('groupsRefresh()'); run('groupsFinishedGame = null'); await run('groupsMaybeFinish()');
+  if (run('groupsFailed')) fail('"already" van de database hoort geen fout te zijn');
+  if (J(run('__db.finished')) !== J(first)) fail('de eerste melding hoort te blijven staan, niet overschreven te worden door een tweede apparaat');
 });
 
 // ---- doorspoelen en de statistieken (controls.js, stats.js) ----
