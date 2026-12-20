@@ -37,7 +37,7 @@ Project `cdoylfnwkmtgpcttxjin` (eu-west-1). Gelezen met de beheertools, op 19 de
 
 **Gegevenslaag (nieuw, 19 december 2026):** de tabellen `groups`, `group_members`, `games`, `game_players`, `rule_changes`, `rule_catalog` en `member_claims`, de view `standings` en tien functies (zie `supabase/gegevenslaag.sql`). Alle tabellen hebben RLS; schrijven kan alleen via de functies. Het huidige online spel gebruikt ze niet.
 
-**Alleen als ontwerp in de repository:** de SQL om `rooms` en `room_players` aan te maken staat nog niet in de repository, alleen `supabase/online-grants.sql` (de rechten) en `supabase/online-leave-room.sql`. Wie een nieuw project maakt, kan de tabellen dus niet namaken uit de repository.
+**De SQL staat in de repository:** `supabase/online-tabellen.sql` legt `rooms`, `room_players`, de RLS-regels en de realtime-instelling vast, zoals ze op 19 december 2026 op het project stonden. Op een nieuw project voer je uit: `online-tabellen.sql`, `online-grants.sql` en `online-leave-room.sql`, in die volgorde. Gecontroleerd door het bestand lokaal in Postgres uit te voeren en de kolommen, controles, sleutels, indexen en regels te vergelijken met die van het project (dezelfde afdruk); de rechten (grants) zijn daarin niet vergeleken.
 
 ## 3. Bekende beperkingen
 Gecontroleerd door de code en de database te lezen, behalve waar anders staat.
@@ -76,7 +76,7 @@ De database (de gegevenslaag) staat er sinds 19 december 2026; de rest is alleen
 6. Welke site is de echte: Vercel (`spel-zonder-spelelement.vercel.app`) of ook nog GitHub Pages? Opent de Vercel-site zonder Vercel-account (*Vercel Authentication* staat aan voor uitrollen zonder eigen domein; niet gecontroleerd)?
 
 ## 7. Mogelijke volgorde van werk
-1. Gegevens en identiteit: de gegevenslaag is toegepast; nog te doen: de tabellen van het huidige model vastleggen als SQL.
+1. Gegevens en identiteit: de gegevenslaag is toegepast en de tabellen van het huidige model zijn vastgelegd als SQL (`supabase/online-tabellen.sql`).
 2. Kamer en lobby via functies: aanmaken, meedoen, starten, vertrekken.
 3. Spelen over meerdere dagen: de teller per speler, inhalen, "wacht op …". Het rekenwerk (`js/steps.js`) en een eerste aansluiting op de gegevenslaag (`js/groups.js`, alleen zichtbaar met `#groepen` achter het adres) staan er, met tests in de rooktest op een nagebootste database. Is het spel afgelopen, dan meldt een apparaat de uitslag met `finish_game`, zodra de hele tafel de laatste stap heeft bevestigd (de eerste melding telt; bij een gelijkspel zonder winnaar wordt niets gemeld). Nog niet gedaan: de regelkeuze van de winnaar (`choose_rule`), een volgend spel in de groep, vertrekken, en een proef met twee echte apparaten.
 4. Spel afronden: de regelkeuze van de winnaar, het volgende spel, de uitslag naar het archief.

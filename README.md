@@ -171,7 +171,7 @@ Een nieuw thema toevoegen:
 
 Online spelen gebruikt een Supabase-project. In het project moeten staan:
 - **Aanmelden:** *Allow anonymous sign-ins* staat aan (Authentication in het dashboard). Spelers doen anoniem mee; er zijn geen e-mailaccounts.
-- **Tabellen `rooms` en `room_players`** met RLS. De opzet staat beschreven in [docs/multiplayer.md](docs/multiplayer.md). De SQL om de tabellen aan te maken staat nog niet in de repository.
+- **Tabellen `rooms` en `room_players`** met RLS. De opzet staat beschreven in [docs/multiplayer.md](docs/multiplayer.md). De SQL staat in [`supabase/online-tabellen.sql`](supabase/online-tabellen.sql) (vastgelegd uit het project; op het bestaande project niet opnieuw uitvoeren).
 - **Realtime** aan voor die twee tabellen.
 - **Rechten:** als Supabase `permission denied for table rooms` of `room_players` meldt, voer dan [`supabase/online-grants.sql`](supabase/online-grants.sql) uit in de SQL Editor. Dat verleent de tabelrechten aan ingelogde (ook anonieme) gebruikers; de RLS-regels bepalen wat ze mogen.
 - **De functie `leave_room`:** voer [`supabase/online-leave-room.sql`](supabase/online-leave-room.sql) uit. Die draagt in één keer de host-rol over en verwijdert de speler uit de kamer, wat met losse updates niet kan. Zonder de functie meldt het spel dat bij het verlaten van een kamer.
