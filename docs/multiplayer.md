@@ -81,6 +81,6 @@ De database (de gegevenslaag) staat er sinds 19 december 2026; de rest is alleen
 2. Kamer en lobby via functies: aanmaken, meedoen, starten, vertrekken.
 3. Spelen over meerdere dagen: de teller per speler, inhalen, "wacht op …". Het rekenwerk (`js/steps.js`) en een eerste aansluiting op de gegevenslaag (`js/groups.js`, alleen zichtbaar met `#groepen` achter het adres) staan er, met tests in de rooktest op een nagebootste database. Is het spel afgelopen, dan meldt een apparaat de uitslag met `finish_game`, zodra de hele tafel de laatste stap heeft bevestigd (de eerste melding telt; een gelijkspel zonder winnaar wordt met een lege lijst gemeld, maar de database accepteert dat pas na `supabase/gegevenslaag-gelijkspel.sql`, dat nog **niet is toegepast**; tot dan blijft zo'n spel open). Nog niet gedaan: de regelkeuze van de winnaar (`choose_rule`), een volgend spel in de groep, vertrekken, en een proef met twee echte apparaten.
 4. Spel afronden: de regelkeuze van de winnaar, het volgende spel, de uitslag naar het archief.
-5. Archief: ranglijst en jaaroverzicht, met export en een back-up.
+5. Archief: ranglijst en jaaroverzicht, met export (CSV) en een back-up (JSON) staan in `js/archive.js`, alleen zichtbaar met `#groepen`; de punten (2 voor een winst, 1 voor een gedeelde) bepaalt de client. Het jaar rekent op UTC. Niet geprobeerd met echte gegevens.
 
 Bij elk stuk hoort een test op twee echte apparaten en een proef op de database (zie CONTRIBUTING.md).
