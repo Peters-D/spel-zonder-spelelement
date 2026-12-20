@@ -3046,9 +3046,14 @@ asyncTests.push(async () => {
   if (sent && (sent.p_rounds !== ref.rounds || sent.p_battles !== ref.battles)) fail('rondes en battles kloppen niet: ' + J([sent.p_rounds, sent.p_battles]) + ' tegen ' + J([ref.rounds, ref.battles]));
   if (sent && sent.p_game !== 'g2') fail('de uitslag hoort bij dit spel');
   if (run('__db.game.status') !== 'finished') fail('het spel hoort afgelopen te zijn in de database');
-  // Een tweede apparaat ziet een afgelopen spel: het begint niet opnieuw en meldt niets.
+  // Een apparaat dat later komt, ziet een afgelopen spel: het speelt het na (terugkijken), maar meldt en bevestigt niets.
+  run('__db.calls.length = 0; groupsLocalStep = 0; groupsStartedGame = null');
   await device('A');
-  if (finishCalls() !== 1) fail('een afgelopen spel hoort niet opnieuw gemeld te worden');
+  if (run('phase') !== 'game-over' || run('groupsStartedGame') !== 'g2') fail('een afgelopen spel hoort te worden nagespeeld tot het einde');
+  if (run('__db.calls.length') !== 0) fail('terugkijken mag niets melden of bevestigen: ' + J(run('__db.calls')));
+  if (run('groupsLocalStep') !== ref.n) fail('terugkijken hoort op de laatste stap te eindigen, niet op ' + run('groupsLocalStep'));
+  if (run('groupsCanAdvance()') !== false) fail('in een afgesloten spel mag niemand nog een stap bevestigen');
+  run(`__db.calls.push(['finish_game', 'eerder'])`);
   // Een mislukte melding blokkeert het apparaat; opnieuw synchroniseren probeert het nog eens.
   run(`__db.game.status = 'playing'; __db.finished = null; __db.failFinish = 1; __db.calls.length = 0`);
   await device('C');

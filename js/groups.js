@@ -119,7 +119,8 @@ function groupsMembers(snap){
 
 function groupsApply(snap){
   groupsSnap = snap;
-  if (snap.game && snap.game.status === 'playing'){
+  // Ook een afgesloten spel wordt nagespeeld (terugkijken); melden doet groupsMaybeFinish alleen bij een spel dat nog loopt.
+  if (snap.game && (snap.game.status === 'playing' || snap.game.status === 'finished')){
     if (!groupsStarted || groupsStartedGame !== snap.game.id) groupsBeginGame(snap);
     groupsCatchUp();
     groupsLastFinish = groupsMaybeFinish();
@@ -181,6 +182,7 @@ function groupsCanAdvance(){
   if (!groupsStarted) return true;
   if (groupsApplying) return true;
   if (groupsPending || groupsFailed || !groupsSnap) return false;
+  if (groupsSnap.game && groupsSnap.game.status !== 'playing') return false; // een afgesloten spel is om terug te kijken: confirm_step weigert hier
   const members = groupsMembers(groupsSnap);
   const counters = Object.assign({}, groupsCounters(groupsSnap));
   counters[groupsMeId] = groupsLocalStep; // wat dit apparaat al heeft gespeeld telt als eigen teller
