@@ -22,6 +22,16 @@ h1{
   font-weight:400; font-size: 30px; line-height:1; margin:0; letter-spacing:0.01em;
 }
 
+/* Tijdens het spel is de kop klein, zodat op een telefoon de hele tafel én de speelknop in beeld passen. */
+body:has(#game:not(.hidden)){ padding-top:12px; }
+body:has(#game:not(.hidden)) .theme-switch{ position:absolute; right:0; top:0; margin:0; z-index:60; }
+body:has(#game:not(.hidden)) .app{ position:relative; }
+body:has(#game:not(.hidden)) header{ min-height:42px; margin-bottom:8px; padding-right:50px; padding-left: calc(var(--header-indent) * 0.65); display:flex; align-items:center; }
+body:has(#game:not(.hidden)) header::before{ width:30px; height:30px; top:6px; }
+body:has(#game:not(.hidden)) .eyebrow{ display:none; }
+body:has(#game:not(.hidden)) h1{ font-size:18px; line-height:1.15; }
+body:has(#game:not(.hidden)) h1 br{ display:none; }
+
 /* Setup screen */
 .setup{
   background: var(--olive);
@@ -134,30 +144,34 @@ h1{
   color: var(--red);
 }
 
+/* De tafel. Het speelveld is de tafel zelf: een cirkel met de spelers op de rand. js/render.js
+   (tableSeat) bepaalt per aantal spelers wie waar zit; de maten hier zijn een deel van de tafelbreedte (cqw). */
 .battlefield{
-  background: var(--olive);
-  border:1px solid var(--line);
-  border-radius:16px;
-  padding:18px 14px;
-  margin-top:10px; /* ruimte onder de regels met seed en regelinstellingen */
-  margin-bottom:18px;
-  position:relative;
-  overflow:hidden;
+  position:relative; container-type:inline-size;
+  aspect-ratio: 356 / 406; margin:12px 0; /* TABLE_W en TABLE_H in js/render.js */
 }
-.player-grid{
-  display:grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap:10px;
+.battlefield::before{
+  content:""; position:absolute; left:0; right:0; top:50%; translate:0 -50%; aspect-ratio:1; border-radius:50%;
+  background: radial-gradient(circle at center, transparent 45%, rgba(0,0,0,0.3)), var(--table);
+  border:11px solid var(--table-rim);
+  box-shadow: 0 8px 20px rgba(0,0,0,0.4);
+}
+.table-hint{ margin:0 0 14px; text-align:center; font-size:12px; color: var(--paper-dim); }
+/* De breedte van een kaart: hoe meer spelers, hoe kleiner (dezelfde getallen als TABLE_CARD_W in js/render.js, gedeeld door 356). */
+.player-grid{ --card-w: min(20.8cqw, 88px); position:absolute; inset:0; }
+.player-grid[data-count="3"]{ --card-w: min(14cqw, 72px); }
+.player-grid[data-count="4"]{ --card-w: min(13.5cqw, 70px); }
+.player-grid[data-count="5"]{ --card-w: min(13.8cqw, 68px); }
+.player-grid[data-count="6"]{ --card-w: min(14cqw, 72px); }
+.player-grid[data-count="7"]{ --card-w: min(12.9cqw, 66px); }
+.player-grid[data-count="8"]{ --card-w: min(12.4cqw, 62px); }
+.battlefield .player-grid .card{
+  position:absolute; margin:0; translate:-50% -50%; cursor:pointer;
+  width: var(--card-w); height: calc(var(--card-w) * 1.4); font-size: calc(var(--card-w) * 0.36);
 }
 .pot-pile{
-  display:flex;
-  align-items:center;
-  justify-content:center;
-  gap:10px;
-  margin-bottom:14px;
-  padding:8px 0 12px;
-  border-bottom:1px dashed var(--line);
-  min-height:52px;
+  position:absolute; left:50%; top:calc(50% - 6px); translate:-50% -50%;
+  display:flex; flex-direction:column; align-items:center; gap:6px;
   transition: opacity 0.2s ease;
 }
 .pot-pile.empty{
@@ -178,13 +192,18 @@ h1{
 .pot-stack div:nth-child(1){ top:4px; left:4px; transform: rotate(-6deg); }
 .pot-stack div:nth-child(2){ top:2px; left:2px; transform: rotate(3deg); }
 .pot-stack div:nth-child(3){ top:0; left:0; transform: rotate(-2deg); }
+/* De aflegstapel ligt naast de tafel, in de hoek linksonder die de ronding vrijlaat. */
 .discard-pile{
-  display:flex; align-items:center; justify-content:center; gap:10px;
-  width:100%; background:transparent; border:none; border-bottom:1px dashed var(--line);
-  padding:0 0 12px; margin-bottom:14px; cursor:pointer;
-  font-family:'Special Elite', monospace; font-size:12px; letter-spacing:0.05em; color: var(--paper-dim);
+  position:absolute; left:0; bottom:0; padding:0; background:transparent; border:none; cursor:pointer;
+  display:flex; flex-direction:column; align-items:flex-start; gap:4px;
+  font-family:'Special Elite', monospace; font-size:11px; color: var(--paper-dim);
 }
 .discard-pile:hover{ color: var(--paper); }
+/* Op de smalste telefoons is de tafel zo klein dat de pot en de aflegstapel mee moeten krimpen. */
+@media (max-width: 360px){
+  .pot-pile{ scale:0.8; }
+  .discard-pile{ scale:0.8; transform-origin:0 100%; }
+}
 .discard-stack{ position:relative; width:24px; height:30px; flex-shrink:0; }
 .discard-stack span{
   position:absolute; width:20px; height:28px; border-radius:3px;
@@ -193,44 +212,40 @@ h1{
 }
 .discard-stack span:nth-child(1){ top:3px; left:3px; transform: rotate(-5deg); }
 .discard-stack span:nth-child(2){ top:0; left:0; transform: rotate(3deg); }
-.discard-hint{ font-family:'Inter', sans-serif; font-size:9px; letter-spacing:0; color: color-mix(in srgb, var(--paper) 30%, transparent); }
 .pot-label{
+  white-space:nowrap;
   font-family:'Special Elite', monospace;
   font-size:12px;
-  letter-spacing:0.05em;
-  color: var(--paper-dim);
+  color: var(--paper);
 }
+/* Een speler: het naambordje op de rand en de kaart ervoor. Het vak zelf ligt over de hele tafel en vangt geen klikken. */
 .pslot{
-  background: var(--olive-dark);
-  border:1px solid var(--line);
-  border-radius:10px;
-  padding:10px 8px;
-  text-align:center;
-  transition: opacity 0.2s ease, border-color 0.2s ease, transform 0.1s ease;
-  cursor:pointer;
-  touch-action: manipulation;
-  -webkit-user-select:none;
-  user-select:none;
-  -webkit-touch-callout:none;
+  position:absolute; inset:0; pointer-events:none; transition: opacity 0.2s ease;
+  -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
 }
-.pslot:active{ transform: scale(0.97); border-color: var(--brass); }
-.pslot.eliminated{ opacity:0.3; }
-.pslot.winner-flash{ border-color: var(--brass); box-shadow: 0 0 0 1px var(--brass); }
-.pslot.tie-flash{ border-color: var(--red); box-shadow: 0 0 0 1px var(--red); }
-.phint{
-  font-family:'Inter', sans-serif;
-  font-size:9px;
-  color: color-mix(in srgb, var(--paper) 28%, transparent);
-  margin-top:3px;
+.pslot > *{ pointer-events:auto; touch-action:manipulation; }
+.pplate{
+  position:absolute; translate:-50% -50%; width: min(22.4cqw, 104px); padding:2px 4px 3px;
+  background: var(--olive-dark); border:1px solid var(--line); border-radius:8px; cursor:pointer;
+  display:block; text-align:center; color: var(--paper);
 }
+.pplate:active{ border-color: var(--brass); }
+.pslot.is-me .pplate{ border-color: var(--brass); }
+.pslot.is-me .pname{ color: var(--brass); }
+.pslot.eliminated{ opacity:0.4; }
+/* Een ring om de kaart, los van de kaart (die is in elk thema licht): winnaar in de accentkleur, wie battlet in rood. */
+.player-grid .pslot.winner-flash .card{ box-shadow: 0 0 0 2px var(--olive-dark), 0 0 0 5px var(--brass); }
+.pslot.winner-flash .pplate{ border-color: var(--brass); box-shadow: 0 0 0 1px var(--brass); }
+.player-grid .pslot.tie-flash .card{ box-shadow: 0 0 0 2px var(--olive-dark), 0 0 0 5px var(--red-suit); }
+.pslot.tie-flash .pplate{ border-color: var(--red-suit); box-shadow: 0 0 0 1px var(--red-suit); }
 .pname{
+  display:block;
   font-family:'Special Elite', monospace;
   font-size:10.5px; letter-spacing:0.05em; text-transform:uppercase;
-  color: var(--paper-dim);
+  color: var(--paper);
   /* De regel is hoger dan de letters: Special Elite steekt boven zijn eigen opgegeven hoogte uit (hoofdletters 1px, accenten 3px)
      en overflow:hidden (nodig om lange namen af te kappen) knipte dat weg. De marge eronder is navenant kleiner. */
   line-height:1.6;
-  margin-bottom:3px;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
 .card{
@@ -246,9 +261,11 @@ h1{
 }
 .card.back{ background: var(--back-mark) no-repeat center/var(--back-mark-size), repeating-linear-gradient(45deg, var(--back-a), var(--back-a) 4px, var(--back-b) 4px, var(--back-b) 8px); border: var(--back-border); }
 .card.red-suit{ color: var(--red); }
+.card-text{ white-space:nowrap; }
+.card-rank{ display:none; }
 .card.flip{ animation: flipin 0.35s ease; }
 @keyframes flipin{ 0%{ transform: rotateY(90deg);} 100%{ transform: rotateY(0deg);} }
-.pcount{ font-family:'Space Mono', monospace; font-size:11px; color: var(--paper-dim); }
+.pcount{ display:block; font-family:'Inter', sans-serif; font-size:10.5px; line-height:1.2; white-space:nowrap; color: var(--paper-dim); }
 
 /* Het stempel (OVERWINNING, BATTLE GEWONNEN, ...) staat in het midden van het speelveld, over de kaarten heen. Het hangt aan
    .battlefield en niet aan de pot of aan het rooster met spelers, zodat het op dezelfde plek blijft als de spelers later om een

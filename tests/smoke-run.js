@@ -396,12 +396,13 @@ own('vangnet', () => {
       const missing = want.filter(v => !got.includes(v)), extra = got.filter(v => !want.includes(v));
       if (missing.length || extra.length) failures.push('thema ' + b.selector + ': mist ' + JSON.stringify(missing) + ', te veel ' + JSON.stringify(extra));
     }
-    // Elke variabele die de opmaak gebruikt bestaat in het thema.
-    const used = new Set();
+    // Elke variabele die de opmaak gebruikt bestaat in het thema, of wordt in de opmaak zelf gezet (een maat zoals --card-w).
+    const used = new Set(), own = new Set();
     for (const f of fs.readdirSync(path.join(root, 'css')).filter(n => n.endsWith('.css') && n !== 'themes.css')){
       for (const m of read('css/' + f).matchAll(/var\((--[a-z0-9-]+)/g)) used.add(m[1]);
+      for (const m of read('css/' + f).matchAll(/[{;]\s*(--[a-z0-9-]+)\s*:/g)) own.add(m[1]);
     }
-    for (const v of used) if (!want.includes(v)) failures.push('thema: de opmaak gebruikt ' + v + ' maar het thema definieert die niet');
+    for (const v of used) if (!want.includes(v) && !own.has(v)) failures.push('thema: de opmaak gebruikt ' + v + ' maar het thema definieert die niet');
   }
   // Buiten themes.css staan geen vaste kleuren (neutraal zwart voor schaduwen en verduistering mag).
   const colorIn = text => [...text.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\((?!\s*0\s*,\s*0\s*,\s*0\s*[,)])[^)]*\)/g)].map(m => m[0]);
@@ -2728,7 +2729,7 @@ let liveChecked = 0;
   document.getElementById('namesList').children = Array.from({ length: 4 }, () => ({ value: '' }));
   run('numPlayers = 4; dealNewGame(); launchGame();');
   try {
-    const shown = () => JSON.parse(run('JSON.stringify(Array.from(document.getElementById("playerGrid").children).map(c => c.children[2].textContent))'));
+    const shown = () => JSON.parse(run('JSON.stringify(Array.from(document.getElementById("playerGrid").children).map(c => c.children[0].children[1].textContent))'));
     const real = () => JSON.parse(run('JSON.stringify(game.players.map(p => p.deck.length))'));
     const potShown = () => run('displayPot');
     const label = n => n + ' kaarten';

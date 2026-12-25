@@ -19,6 +19,13 @@
 }
 /* Rug en open kaart even groot, anders verspringt de pagina bij het omdraaien. */
 [data-theme="bobr"] .card{ width:72px; height:104px; }
+/* Aan tafel zijn de kaarten kleiner en is de waarde in de tekening niet te lezen: die staat er daarom groot op, in de hoek. */
+[data-theme="bobr"] .card-rank{
+  display:block; position:absolute; left:-3px; top:-3px; min-width:1.5em; padding:0 0.15em; border-radius:4px; text-align:center;
+  background: var(--paper); color: var(--ink); border:1px solid var(--ink);
+  font-family:'Special Elite', monospace; font-size: calc(var(--card-w, 44px) * 0.36); line-height:1.35;
+}
+[data-theme="bobr"] .red-suit .card-rank{ color: var(--red); }
 [data-theme="bobr"] .card[data-card]{ filter: drop-shadow(0 2px 0 rgba(0,0,0,0.25)); }
 [data-theme="bobr"] .deck-viewer-card[data-card]{ width:48px; height:70px; }
 [data-theme="bobr"] [data-card="h2"]{ background-image: url("../img/bobr/hs-2.svg"); }

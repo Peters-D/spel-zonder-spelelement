@@ -21,6 +21,8 @@
  *   --brass-hover    accent als de muis erboven staat
  *   --pile           aflegstapel, eerste streep
  *   --pile-deep      aflegstapel, tweede streep
+ *   --table          het blad van de ronde tafel waaraan de spelers zitten
+ *   --table-rim      de rand van die tafel
  *   --chart-text     tekst in de grafiek
  *   --chart-grid     lijnen in de grafiek
  *   --chart-1 … --chart-8   kleuren van de spelers in de grafiek en de samenvatting
@@ -54,6 +56,8 @@
   --pile: #5d6b57;
   --pile-deep: #46523f;
   --red-suit: #d68a7c;
+  --table: #3f5238;
+  --table-rim: #5a4129;
   --chart-text: rgba(237,228,208,0.35);
   --chart-grid: rgba(237,228,208,0.15);
   --chart-1: #c9a227;
@@ -98,6 +102,8 @@
   --pile: #8a6a3a;
   --pile-deep: #6b5028;
   --red-suit: #ff9585;
+  --table: #a51c1c;
+  --table-rim: #c79a2a;
   --chart-text: rgba(244,231,197,0.45);
   --chart-grid: rgba(244,231,197,0.18);
   --chart-1: #f6c630;
@@ -142,6 +148,8 @@
   --pile: #6b6b6b;
   --pile-deep: #4a4a4a;
   --red-suit: #ff6a5e;
+  --table: #262626;
+  --table-rim: #f5f5f5;
   --chart-text: rgba(245,245,245,0.45);
   --chart-grid: rgba(245,245,245,0.18);
   --chart-1: #ffffff;
@@ -187,6 +195,8 @@
   --pile: #7a5a40;
   --pile-deep: #5e4430;
   --red-suit: #ff8a80;
+  --table: #6b4a32;
+  --table-rim: #2f5d46;
   --chart-text: rgba(243,234,215,0.45);
   --chart-grid: rgba(243,234,215,0.18);
   --chart-1: #e2b84b;

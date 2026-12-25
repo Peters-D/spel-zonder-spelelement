@@ -88,6 +88,7 @@ function animFlyOne(g, target, delay, label){
   node.style.top = g.rect.top + 'px';
   node.style.width = g.rect.width + 'px';
   node.style.height = g.rect.height + 'px';
+  node.style.fontSize = g.rect.width * 0.36 + 'px'; // de maat van de letters op tafel (css/style.css) geldt niet buiten de tafel
   if (label) node.dataset.to = label;
   animLayer().appendChild(node);
   const dx = (to.left + to.width / 2) - (g.rect.left + g.rect.width / 2);
@@ -133,8 +134,7 @@ function animMakeCard(card){
   const el = document.createElement('div');
   if (!card){ el.className = 'card back'; return el; }
   el.className = 'card' + (isRed(card) ? ' red-suit' : '');
-  el.textContent = card.rank + card.suit;
-  el.dataset.card = cardKey(card);
+  fillCard(el, card);
   return el;
 }
 

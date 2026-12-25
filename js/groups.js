@@ -132,6 +132,11 @@ function groupsMembers(snap){
   return snap.players.map(p => p.member_id);
 }
 
+// De stoel van deze speler in het spel op het bord, of -1 (geen groepsspel, of je kijkt alleen mee). Zie renderGrid in render.js.
+function groupsMySeat(){
+  return groupsStarted && groupsSnap ? groupsSnap.players.findIndex(p => p.member_id === groupsMeId) : -1;
+}
+
 // De tellers zoals dit apparaat ze ziet: wat hier al is gespeeld telt mee, ook als de server het nog niet heeft bevestigd.
 // Niet gebruiken om de uitslag te melden: die mag pas als de server alles heeft (groupsMaybeFinish).
 function groupsLiveCounters(snap){

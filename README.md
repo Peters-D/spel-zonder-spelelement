@@ -158,6 +158,8 @@ Het spel zelf (de spelkern in `js/engine.js`) verandert niet. Een gevolg dat iet
 
 Het spel heeft vier thema's: **Oorlog** (groen met goud en rangstrepen, standaard), **Sovjet** (rood met goud en de rode ster), **Semechki** (zwart en wit, met een zonnebloempit met drie strepen als embleem) en **Bóbr** (bruin en crème, met een wodkafles als embleem en eigen kaarten met illustraties: de vier kleuren zijn Hamer & Sikkel, Sovjetster, Trainingspak en Semechki). Rechtsboven staat een knop met het icoon van het huidige thema (altijd zichtbaar, ook tijdens het spel); een klik opent een menu om te kiezen, zoals bij een taalkeuze. De keuze wordt in de browser onthouden. Thema's veranderen alleen het uiterlijk, nooit de spelregels.
 
+Tijdens het spel zitten de spelers rond een ronde tafel, met de pot in het midden. `tableSeat` in `js/render.js` bepaalt per aantal spelers (2 tot 8) wie waar zit: de eerste speler onderaan, daarna met de klok mee; in een groepsspel zit je zelf onderaan. Elk thema heeft een eigen tafelblad en rand (`--table` en `--table-rim`).
+
 Alle kleuren en versieringen staan in `css/themes.css`, als variabelen per thema (uitleg bovenaan dat bestand). De rest van de opmaak en het spel zelf gebruiken alleen die variabelen. Het thema staat in het attribuut `data-theme` van het `<html>`-element. De kaarten van Bóbr staan als SVG in `img/bobr` en worden in `css/cards-bobr.css` aan de kaarten gekoppeld (via het attribuut `data-card`, bijv. `h14` voor A♥).
 
 Een thema met eigen kaartafbeeldingen (zoals Bóbr) zet in `THEME_CARD_FILES` in `js/theme.js` waar ze staan; ze worden dan alvast opgehaald zodra het thema gekozen is.

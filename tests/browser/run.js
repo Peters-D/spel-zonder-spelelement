@@ -1448,6 +1448,78 @@ test('groepsspel: in het spelscherm staat op wie er wordt gewacht, en na een fou
   } finally { await page.ctx.close(); }
 });
 
+test('groepsspel: je zit zelf onderaan de tafel', async page => {
+  await startGame(page, { players: 4 });
+  const lowest = () => page.$$eval('#playerGrid .pplate', x => x.map(e => e.getBoundingClientRect().top)).then(t => t.indexOf(Math.max(...t)));
+  eq(await lowest(), 0, 'zonder groep zit de eerste speler onderaan');
+  await page.evaluate(() => { groupsStarted = true; groupsMeId = 'm2'; groupsSnap = { players: [0, 1, 2, 3].map(i => ({ member_id: 'm' + i })) }; renderGrid(true); });
+  eq(await lowest(), 2, 'in een groep zit je zelf onderaan');
+  eq(await page.$$eval('#playerGrid .is-me .pname', x => x.map(e => e.textContent)), ['Speler 3'], 'je eigen naambordje valt op');
+  noErrors(page);
+});
+
+// ---- De tafel ----
+// Kaarten liggen gedraaid, dus vergelijken we de echte (gedraaide) rechthoeken en niet de omhullende.
+for (const width of [320, 390, 700]){
+  test('tafel: niets overlapt bij 2 tot en met 8 spelers in elk thema (' + width + ' px)', async () => {
+    const page = await open({ width, height: 900 });
+    try {
+      await startGame(page, { players: 2 });
+      const [w, h] = await page.evaluate(() => { const c = getComputedStyle(document.getElementById('battlefield'), '::before'); return [parseFloat(c.width), parseFloat(c.height)]; });
+      ok(w > 250 && Math.abs(w - h) < 1, 'de tafel hoort een cirkel te zijn: ' + w + ' bij ' + h);
+      for (const theme of await page.evaluate(() => THEMES.map(t => t.id))) for (let n = 2; n <= 8; n++){
+        const hits = await page.evaluate(([theme, n]) => {
+          document.documentElement.dataset.theme = theme;
+          numPlayers = n;
+          game = dealGame(Array.from({ length: n }, (_, i) => 'Speler ' + (i + 1)), onlineReadRules({ battleDiscard: true }, []), 'tafel');
+          launchGame(); advance();
+          const quad = e => {
+            const r = e.getBoundingClientRect(), a = (parseFloat(e.style.rotate) || 0) * Math.PI / 180, w = e.offsetWidth / 2, h = e.offsetHeight / 2;
+            return [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => [r.left + r.width / 2 + x * Math.cos(a) - y * Math.sin(a), r.top + r.height / 2 + x * Math.sin(a) + y * Math.cos(a)]);
+          };
+          const overlap = (A, B) => { // hoeveel px twee rechthoeken in elkaar steken (scheidende assen); 0 of minder: ze raken elkaar niet
+            let min = Infinity;
+            for (const P of [A, B]) for (let i = 0; i < 2; i++){
+              const dx = P[i + 1][0] - P[i][0], dy = P[i + 1][1] - P[i][1], len = Math.hypot(dx, dy);
+              const a = A.map(p => (p[0] * dy - p[1] * dx) / len), b = B.map(p => (p[0] * dy - p[1] * dx) / len);
+              min = Math.min(min, Math.min(Math.max(...a), Math.max(...b)) - Math.max(Math.min(...a), Math.min(...b)));
+            }
+            return min;
+          };
+          document.getAnimations().forEach(a => a.finish()); // de kaarten zijn nog aan het omdraaien
+          const els = [...document.querySelectorAll('#playerGrid .pplate, #playerGrid .card, #potPile, #discardPile')], out = [];
+          els.forEach((a, i) => els.slice(i + 1).forEach(b => { const o = overlap(quad(a), quad(b)); if (o > 1.5) out.push(a.textContent.trim() + ' / ' + b.textContent.trim() + ': ' + Math.round(o) + ' px'); }));
+          for (const e of els){ const r = e.getBoundingClientRect(); if (r.left < 0 || r.right > innerWidth) out.push(e.textContent.trim() + ' valt buiten het scherm'); }
+          return out;
+        }, [theme, n]);
+        eq(hits, [], theme + ', ' + n + ' spelers');
+      }
+      noErrors(page);
+    } finally { await page.ctx.close(); }
+  });
+}
+
+test('tafel: de waarde van een kaart staat rechtop, ook als de kaart gedraaid ligt', async page => {
+  await startGame(page, { players: 8 });
+  await page.click('#playBtn');
+  const turned = await page.$$eval('#playerGrid .card:not(.back)', x => x.map(e => [parseFloat(e.style.rotate), parseFloat(e.style.rotate) + parseFloat(e.querySelector('.card-text').style.rotate)]));
+  eq(turned.map(t => t[0]), [0, 45, 90, 135, 180, 225, 270, 315], 'elke kaart ligt naar zijn speler toe');
+  ok(turned.every(t => t[1] === 0), 'de tekst staat rechtop');
+  await page.locator('#playerGrid .pplate').nth(3).press('Enter');
+  ok(await page.isVisible('#deckViewer.show'), 'de stapel van een speler is ook met het toetsenbord te openen');
+  noErrors(page);
+});
+
+test('tafel: op een telefoon passen de hele tafel en de speelknop samen in beeld', async () => {
+  const page = await open({ width: 390, height: 844 });
+  try {
+    await startGame(page, { players: 8 });
+    const y = await page.evaluate(() => { scrollTo(0, 0); return { top: document.getElementById('battlefield').getBoundingClientRect().top, button: document.getElementById('playBtn').getBoundingClientRect().bottom }; });
+    ok(y.top >= 0 && y.button <= 844, 'tafel en speelknop vallen buiten beeld: ' + JSON.stringify(y));
+    noErrors(page);
+  } finally { await page.ctx.close(); }
+});
+
 // ---- Smalle schermen ----
 for (const width of [320, 360, 420, 768]){
   test('geen horizontaal scrollen bij ' + width + ' px (start en spel met 8 spelers)', async () => {
