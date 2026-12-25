@@ -135,6 +135,11 @@
       <button class="autoplay-btn" id="undoBtn" title="Een ronde terug (tot tien rondes)" aria-label="Stap terug">↩️</button>
       <button class="autoplay-btn" id="fastForwardBtn" title="Speel in één keer door tot het einde" aria-label="Speel door tot het einde">⏩</button>
     </div>
+    <!-- Alleen in een groepsspel (groups.js): op wie de tafel wacht, en een fout met de knop om te herstellen. -->
+    <div class="groups-bar hidden" id="groupsBar">
+      <p class="online-status" id="groupsBarStatus" role="status" aria-live="polite"></p>
+      <button type="button" class="online-retry hidden" id="groupsBarRetryBtn">Opnieuw synchroniseren</button>
+    </div>
     <button class="play-btn" id="playBtn">Speel ronde</button>
     <button type="button" class="reset-btn hidden" id="onlineLeaveGameBtn">Verlaat kamer</button>
     <button class="reset-btn" id="resetBtn">Nieuw spel</button>

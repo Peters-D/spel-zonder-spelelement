@@ -1413,6 +1413,41 @@ test('startscherm: het vinkje heet als de regel in het regelboek, en de i-knop t
   noErrors(page);
 });
 
+// ---- Groepsspel ----
+test('groepsspel: in het spelscherm staat op wie er wordt gewacht, en na een fout de herstelknop', async () => {
+  const page = await open({ width: 320, height: 800 });
+  try {
+    await page.waitForFunction(() => typeof groupsRefresh === 'function');
+    await startGame(page);
+    ok(!(await page.isVisible('#groupsBar')), 'zonder groepsspel hoort de balk verborgen te zijn');
+    await page.evaluate(async () => {
+      const srv = window.__srv = { fail: false, steps: [0, 0, 0] };
+      const names = ['Anna', '<b>Bas</b>', 'WWWWWWWWWWWWWW'];
+      const rows = { group_members: () => names.map((name, i) => ({ id: 'm' + i, name })), games: () => [{ id: 'g', number: 1, status: 'playing', seed: 'x', settings: { rules: {} } }],
+        game_players: () => srv.steps.map((steps, i) => ({ member_id: 'm' + i, seat: i, steps })) };
+      const from = name => { const q = { then: (a, b) => Promise.resolve({ data: rows[name](), error: null }).then(a, b) }; for (const k of ['select', 'eq', 'order', 'limit']) q[k] = () => q; return q; };
+      onlineClientInstance = { from, rpc: async (fn, args) => { if (srv.fail) return { data: null, error: { message: 'Geen verbinding.' } }; srv.steps[0] = args.p_step; return { data: {}, error: null }; } };
+      groupsMeId = 'm0'; groupsGroupId = 'grp';
+      await groupsRefresh();
+    });
+    ok(await page.isVisible('#groupsBarStatus'), 'de tekst hoort zichtbaar te zijn');
+    ok(!(await page.isVisible('#groupsBarRetryBtn')), 'zonder fout geen herstelknop');
+    await page.click('#playBtn');
+    eq(await text(page, '#groupsBarStatus'), 'Wacht op <b>Bas</b> en WWWWWWWWWWWWWW.', 'na een klik');
+    eq(await hScroll(page), 0, 'breedte');
+    ok(await page.isDisabled('#playBtn'), 'wie voor is, moet wachten');
+    await page.evaluate(async () => { __srv.steps = [1, 1, 1]; __srv.fail = true; await groupsRefresh(); });
+    await page.click('#playBtn');
+    await page.waitForSelector('#groupsBarRetryBtn:not(.hidden)');
+    ok((await text(page, '#groupsBarStatus')).startsWith('Geen verbinding.'), 'de fout hoort in het spelscherm te staan');
+    await page.evaluate(() => { __srv.fail = false; });
+    await page.click('#groupsBarRetryBtn');
+    await page.waitForSelector('#groupsBarRetryBtn', { state: 'hidden' });
+    ok(await page.isEnabled('#playBtn'), 'na herstellen mag je weer');
+    noErrors(page);
+  } finally { await page.ctx.close(); }
+});
+
 // ---- Smalle schermen ----
 for (const width of [320, 360, 420, 768]){
   test('geen horizontaal scrollen bij ' + width + ' px (start en spel met 8 spelers)', async () => {
