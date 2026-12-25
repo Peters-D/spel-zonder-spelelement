@@ -396,12 +396,13 @@ own('vangnet', () => {
       const missing = want.filter(v => !got.includes(v)), extra = got.filter(v => !want.includes(v));
       if (missing.length || extra.length) failures.push('thema ' + b.selector + ': mist ' + JSON.stringify(missing) + ', te veel ' + JSON.stringify(extra));
     }
-    // Elke variabele die de opmaak gebruikt bestaat in het thema.
-    const used = new Set();
+    // Elke variabele die de opmaak gebruikt bestaat in het thema, of wordt in de opmaak zelf gezet (een maat zoals --card-w).
+    const used = new Set(), own = new Set();
     for (const f of fs.readdirSync(path.join(root, 'css')).filter(n => n.endsWith('.css') && n !== 'themes.css')){
       for (const m of read('css/' + f).matchAll(/var\((--[a-z0-9-]+)/g)) used.add(m[1]);
+      for (const m of read('css/' + f).matchAll(/[{;]\s*(--[a-z0-9-]+)\s*:/g)) own.add(m[1]);
     }
-    for (const v of used) if (!want.includes(v)) failures.push('thema: de opmaak gebruikt ' + v + ' maar het thema definieert die niet');
+    for (const v of used) if (!want.includes(v) && !own.has(v)) failures.push('thema: de opmaak gebruikt ' + v + ' maar het thema definieert die niet');
   }
   // Buiten themes.css staan geen vaste kleuren (neutraal zwart voor schaduwen en verduistering mag).
   const colorIn = text => [...text.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\((?!\s*0\s*,\s*0\s*,\s*0\s*[,)])[^)]*\)/g)].map(m => m[0]);
@@ -2728,7 +2729,7 @@ let liveChecked = 0;
   document.getElementById('namesList').children = Array.from({ length: 4 }, () => ({ value: '' }));
   run('numPlayers = 4; dealNewGame(); launchGame();');
   try {
-    const shown = () => JSON.parse(run('JSON.stringify(Array.from(document.getElementById("playerGrid").children).map(c => c.children[2].textContent))'));
+    const shown = () => JSON.parse(run('JSON.stringify(Array.from(document.getElementById("playerGrid").children).map(c => c.children[0].children[1].textContent))'));
     const real = () => JSON.parse(run('JSON.stringify(game.players.map(p => p.deck.length))'));
     const potShown = () => run('displayPot');
     const label = n => n + ' kaarten';
@@ -2910,7 +2911,7 @@ asyncTests.push(async () => {
   // Hetzelfde spel, zonder groep, na n stappen: de maatstaf.
   const reference = n => { run('groupsStarted = false'); run(`(() => { numPlayers = 3; typedNames.splice(0, 3, 'Anna', 'Bas', 'Cor'); document.getElementById('seedInput').value = 'groepstest'; for (const r of RULES) ruleChoiceInputs[r.id].checked = DEFAULT_RULES[r.id]; game = dealGame(['Anna', 'Bas', 'Cor'], onlineReadRules({}, []), 'groepstest'); launchGame(); for (let i = 0; i < ${n}; i++) advance(); })()`); return decks(); };
   // Zet dit apparaat op een speler en laat het de stand ophalen (een nieuw apparaat: begint opnieuw vanaf de seed).
-  const device = async me => { run(`globalThis.__me = '${me}'; groupsMeId = '${me}'; groupsGroupId = 'grp'; groupsStarted = false; groupsStartedGame = null; groupsFailed = false; groupsPending = false`); await run('groupsRefresh()'); };
+  const device = async me => { run(`globalThis.__me = '${me}'; groupsMeId = '${me}'; groupsGroupId = 'grp'; groupsStarted = false; groupsStartedGame = null; groupsFailed = false`); await run('groupsRefresh()'); };
   const click = async () => { run('advance()'); await run('groupsLastWrite'); };
   const setSteps = (a, b, c) => run(`__db.players[0].steps = ${a}; __db.players[1].steps = ${b}; __db.players[2].steps = ${c}`);
 
@@ -2984,6 +2985,75 @@ asyncTests.push(async () => {
   if (!run('groupsCanAdvance()')) fail('zonder groepsspel hoort de spelknop gewoon te werken');
 });
 
+// ---- groepsspel: klikken wacht niet op de server, en je ziet op wie de tafel wacht (groups.js) ----
+asyncTests.push(async () => {
+  const fail = t => failures.push('groepsspel direct klikken: ' + t);
+  // Een nagebootste server die pas antwoordt als de test het zegt (__srv.answer).
+  run(`(() => {
+    const srv = { online: true, waiting: [], sent: [], members: [{ id: 'A', group_id: 'grp', name: 'Anna' }, { id: 'B', group_id: 'grp', name: 'Bas' }, { id: 'C', group_id: 'grp', name: 'Cor' }],
+      games: [{ id: 'g9', group_id: 'grp', number: 1, status: 'playing', seed: 'direct', settings: { rules: {} } }],
+      players: ['A', 'B', 'C'].map((id, i) => ({ game_id: 'g9', member_id: id, seat: i, steps: 0 })) };
+    srv.answer = ok => { const w = srv.waiting.shift(); if (!w) return; if (ok) srv.players[0].steps = w.step; w.resolve(ok ? { data: {}, error: null } : { data: null, error: { message: 'Mislukt.' } }); };
+    const from = name => { const q = { select(){ return q; }, eq(){ return q; }, order(){ return q; }, limit(){ return q; },
+      then(res, rej){ const rows = name === 'group_members' ? srv.members : name === 'games' ? srv.games : name === 'game_players' ? srv.players : [];
+        return Promise.resolve(srv.online ? { data: rows.map(r => Object.assign({}, r)), error: null } : { data: null, error: { message: 'Geen verbinding.' } }).then(res, rej); } }; return q; };
+    globalThis.__srv = srv;
+    onlineClientInstance = { from, rpc(fn, args){ srv.sent.push([fn, args.p_step]); return new Promise(resolve => srv.waiting.push({ step: args.p_step, resolve })); }, channel(){ const c = { on(){ return c; }, subscribe(){ return c; } }; return c; }, removeChannel(){} };
+    groupsMeId = 'A'; groupsGroupId = 'grp'; groupsStarted = false; groupsStartedGame = null; groupsFailed = false; groupsLastWrite = null; groupsLastFinish = null;
+  })()`);
+  // Nooit wachten op een belofte die misschien nooit klaar is: dan stopt de rooktest zonder uitslag. Daarom een vast aantal beurten.
+  const settle = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
+  const want = (text, when) => { const got = run('groupsBarStatus.textContent'); if (got !== text) fail(when + ': verwacht "' + text + '", kreeg "' + got + '"'); };
+  const steps = (a, b, c) => run(`__srv.players[0].steps = ${a}; __srv.players[1].steps = ${b}; __srv.players[2].steps = ${c}`);
+  await run('groupsRefresh()');
+  want('Jij bent aan de beurt. Bas en Cor ook nog.', 'aan het begin');
+  // De database geeft de spelers in wisselende volgorde terug: dat mag de stoelen en de namen niet verschuiven.
+  run('__srv.players.reverse()'); await run('groupsRefresh()');
+  if (run('groupsMySeat()') !== 0) fail('je stoel hoort niet te veranderen als de database een andere volgorde geeft');
+  want('Jij bent aan de beurt. Bas en Cor ook nog.', 'bij een andere volgorde uit de database');
+  run('__srv.players.reverse()'); await run('groupsRefresh()');
+  // De tekst volgt de klik meteen, ook al heeft de server nog niet geantwoord.
+  run('advance()'); await settle();
+  want('Wacht op Bas en Cor.', 'na een klik zonder antwoord');
+  if (run('groupsCanAdvance()')) fail('hoogstens één stap voor de tafel uit, ook zonder antwoord van de server');
+  run('__srv.players[1].steps = 1'); await run('groupsRefresh()');
+  want('Wacht op Cor.', 'als Bas heeft geklikt');
+  run('__srv.answer(true)'); await settle();
+  // De anderen staan voor: twee keer klikken achter elkaar werkt meteen, en de bevestigingen gaan één voor één, op volgorde.
+  steps(1, 3, 3); await run('groupsRefresh()');
+  want('De tafel wacht op jou.', 'als alleen jij nog moet');
+  run('__srv.sent.length = 0; advance()');
+  if (!run('groupsCanAdvance()')) fail('de volgende klik hoort niet op de server te wachten');
+  run('advance()'); await settle();
+  if (run('groupsLocalStep') !== 3) fail('beide klikken horen meteen te zijn gespeeld');
+  if (run('JSON.stringify(__srv.sent)') !== '[["confirm_step",2]]') fail('de tweede bevestiging hoort te wachten op de eerste: ' + run('JSON.stringify(__srv.sent)'));
+  run('__srv.answer(true)'); await settle();
+  if (run('JSON.stringify(__srv.sent)') !== '[["confirm_step",2],["confirm_step",3]]') fail('na het eerste antwoord hoort de tweede bevestiging te volgen');
+  run('__srv.answer(true)'); await settle();
+  if (run('__srv.players[0].steps') !== 3) fail('de server hoort beide stappen te hebben');
+  // Mislukt de eerste, dan wordt de volgende niet meer verstuurd.
+  steps(3, 5, 5); await run('groupsRefresh()');
+  run('__srv.sent.length = 0; advance(); advance()'); await settle();
+  run('__srv.answer(false)'); await settle();
+  if (run('__srv.sent.length') !== 1) fail('na een mislukte bevestiging mag de volgende niet meer worden verstuurd');
+  if (!run('groupsFailed') || run('groupsCanAdvance()')) fail('na een mislukte bevestiging hoort het apparaat te blokkeren');
+  want('Mislukt. Druk op "Opnieuw synchroniseren".', 'na een fout');
+  // Lukt het synchroniseren niet, dan blijft het apparaat bij het groepsspel en blijft het geblokkeerd.
+  run('__srv.online = false');
+  run('globalThis.__syncError = null; groupsResync().catch(e => { __syncError = e; })'); await settle();
+  if (!run('__syncError')) fail('synchroniseren zonder verbinding hoort een fout te geven');
+  if (!run('groupsIsActive()') || !run('groupsFailed') || run('groupsCanAdvance()')) fail('synchroniseren zonder verbinding mag het apparaat niet losmaken van het groepsspel');
+  run('__srv.online = true');
+  run('groupsResync()'); await settle();
+  if (run('groupsFailed') || run('groupsLocalStep') !== 3) fail('daarna hoort het apparaat terug te staan op de stap van de server');
+  want('De tafel wacht op jou.', 'na het synchroniseren');
+  // Een bevestiging die nog onderweg is, telt mee als er wordt gesynchroniseerd.
+  run('advance()'); await settle();
+  run('groupsResync()'); run('__srv.answer(true)'); await settle();
+  if (run('groupsLocalStep') !== 4) fail('synchroniseren hoort te wachten op een bevestiging die onderweg is');
+  run('groupsStarted = false; groupsLastWrite = null');
+});
+
 // ---- groepsspel: de uitslag opslaan met finish_game (groups.js) ----
 asyncTests.push(async () => {
   const fail = t => failures.push('groepsspel uitslag: ' + t);
@@ -3023,7 +3093,7 @@ asyncTests.push(async () => {
     return JSON.stringify({ n, phase, winners: game.players.map((p, i) => p.deck.length > 0 ? i : -1).filter(i => i >= 0), rounds: statsRoundCount, battles: statsTotalBattles }); })()`));
   if (ref.phase !== 'game-over' || ref.winners.length !== 1) { fail('het proefspel eindigt niet met één winnaar: ' + J(ref)); return; }
   const ids = ['A', 'B', 'C'];
-  const device = async me => { run(`globalThis.__me = '${me}'; groupsMeId = '${me}'; groupsGroupId = 'grp'; groupsStarted = false; groupsStartedGame = null; groupsFailed = false; groupsPending = false`); await run('groupsRefresh()'); await run('groupsLastFinish'); };
+  const device = async me => { run(`globalThis.__me = '${me}'; groupsMeId = '${me}'; groupsGroupId = 'grp'; groupsStarted = false; groupsStartedGame = null; groupsFailed = false`); await run('groupsRefresh()'); await run('groupsLastFinish'); };
   const finishCalls = () => run('__db.calls.filter(c => c[0] === "finish_game").length');
   // Staat iemand nog een stap terug, dan wordt er niet gemeld: de laatste stap is nog niet door de hele tafel bevestigd. Zodra die
   // speler bevestigt (de tafel staat dan op de laatste stap), volgt de melding.

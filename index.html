@@ -117,17 +117,22 @@
     <div class="battlefield" id="battlefield">
       <div class="pot-pile" id="potPile">
         <div class="pot-stack"><div></div><div></div><div></div></div>
-        <div class="pot-label">Pot: <span id="potCount">0</span> kaarten</div>
+        <div class="pot-label">Pot: <span id="potCount">0</span></div>
       </div>
       <!-- De aflegstapel staat alleen op het scherm als een regel hem gebruikt (usesDiscard) of er kaarten op liggen. -->
       <button class="discard-pile hidden" id="discardPile" type="button" aria-label="Aflegstapel bekijken">
         <span class="discard-stack"><span></span><span></span></span>
-        <span class="discard-label">Aflegstapel: <span id="discardCount">0</span> kaarten</span>
-        <span class="discard-hint">tik om te bekijken</span>
+        <span class="discard-label">Afgelegd: <span id="discardCount">0</span></span>
       </button>
       <div class="player-grid" id="playerGrid"></div>
     </div>
     <div id="endBanner"></div>
+    <!-- Alleen in een groepsspel (groups.js): op wie de tafel wacht, en een fout met de knop om te herstellen. -->
+    <div class="groups-bar hidden" id="groupsBar">
+      <p class="online-status" id="groupsBarStatus" role="status" aria-live="polite"></p>
+      <button type="button" class="online-retry hidden" id="groupsBarRetryBtn">Opnieuw synchroniseren</button>
+    </div>
+    <button class="play-btn" id="playBtn">Speel ronde</button>
     <div class="autoplay-row">
       <button class="autoplay-btn" id="autoPlayBtn">▶ Speel vanzelf</button>
       <input type="range" id="speedSlider" class="speed-slider" min="100" max="2000" step="100" value="800" aria-label="Seconden per stap bij speel vanzelf">
@@ -135,7 +140,7 @@
       <button class="autoplay-btn" id="undoBtn" title="Een ronde terug (tot tien rondes)" aria-label="Stap terug">↩️</button>
       <button class="autoplay-btn" id="fastForwardBtn" title="Speel in één keer door tot het einde" aria-label="Speel door tot het einde">⏩</button>
     </div>
-    <button class="play-btn" id="playBtn">Speel ronde</button>
+    <p class="table-hint">Tik op een speler om de stapel te zien.</p>
     <button type="button" class="reset-btn hidden" id="onlineLeaveGameBtn">Verlaat kamer</button>
     <button class="reset-btn" id="resetBtn">Nieuw spel</button>
     <button class="rulebook-btn" id="rulebookBtnGame">📖 Spelregels</button>
