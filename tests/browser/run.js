@@ -1452,7 +1452,7 @@ test('groepsspel: je zit zelf onderaan de tafel', async page => {
   await startGame(page, { players: 4 });
   const lowest = () => page.$$eval('#playerGrid .pplate', x => x.map(e => e.getBoundingClientRect().top)).then(t => t.indexOf(Math.max(...t)));
   eq(await lowest(), 0, 'zonder groep zit de eerste speler onderaan');
-  await page.evaluate(() => { groupsStarted = true; groupsMeId = 'm2'; groupsSnap = { players: [1, 3, 2, 0].map(i => ({ member_id: 'm' + i, seat: i })) }; renderGrid(true); });
+  await page.evaluate(() => { groupsStarted = true; groupsMeId = 'm2'; groupsSnap = { players: [2, 0, 3, 1].map(i => ({ member_id: 'm' + i, seat: i })) }; renderGrid(true); });
   eq(await lowest(), 2, 'in een groep zit je zelf onderaan');
   eq(await page.$$eval('#playerGrid .is-me .pname', x => x.map(e => e.textContent)), ['Speler 3'], 'je eigen naambordje valt op');
   noErrors(page);
