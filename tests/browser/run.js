@@ -1452,7 +1452,7 @@ test('groepsspel: je zit zelf onderaan de tafel', async page => {
   await startGame(page, { players: 4 });
   const lowest = () => page.$$eval('#playerGrid .pplate', x => x.map(e => e.getBoundingClientRect().top)).then(t => t.indexOf(Math.max(...t)));
   eq(await lowest(), 0, 'zonder groep zit de eerste speler onderaan');
-  await page.evaluate(() => { groupsStarted = true; groupsMeId = 'm2'; groupsSnap = { players: [0, 1, 2, 3].map(i => ({ member_id: 'm' + i })) }; renderGrid(true); });
+  await page.evaluate(() => { groupsStarted = true; groupsMeId = 'm2'; groupsSnap = { players: [1, 3, 2, 0].map(i => ({ member_id: 'm' + i, seat: i })) }; renderGrid(true); });
   eq(await lowest(), 2, 'in een groep zit je zelf onderaan');
   eq(await page.$$eval('#playerGrid .is-me .pname', x => x.map(e => e.textContent)), ['Speler 3'], 'je eigen naambordje valt op');
   noErrors(page);
@@ -1507,6 +1507,8 @@ test('tafel: de waarde van een kaart staat rechtop, ook als de kaart gedraaid li
   ok(turned.every(t => t[1] === 0), 'de tekst staat rechtop');
   await page.locator('#playerGrid .pplate').nth(3).press('Enter');
   ok(await page.isVisible('#deckViewer.show'), 'de stapel van een speler is ook met het toetsenbord te openen');
+  await page.evaluate(() => { hideDeckViewer(); advance(); });
+  eq(await page.evaluate(() => [...document.querySelectorAll('#playerGrid .pplate')].indexOf(document.activeElement)), 3, 'de focus blijft na een stap op dezelfde speler');
   noErrors(page);
 });
 

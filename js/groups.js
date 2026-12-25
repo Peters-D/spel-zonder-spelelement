@@ -78,7 +78,7 @@ function groupsValidPlayers(rows){
     ids.add(row.member_id);
     if (row.seat !== null) seats.add(row.seat);
     return { member_id: row.member_id, seat: row.seat, steps: row.steps };
-  });
+  }).sort((a, b) => (a.seat === null ? 9 : a.seat) - (b.seat === null ? 9 : b.seat)); // de database geeft geen vaste volgorde
   return players;
 }
 
@@ -134,7 +134,8 @@ function groupsMembers(snap){
 
 // De stoel van deze speler in het spel op het bord, of -1 (geen groepsspel, of je kijkt alleen mee). Zie renderGrid in render.js.
 function groupsMySeat(){
-  return groupsStarted && groupsSnap ? groupsSnap.players.findIndex(p => p.member_id === groupsMeId) : -1;
+  const me = groupsStarted && groupsSnap && groupsSnap.players.find(p => p.member_id === groupsMeId);
+  return me && me.seat !== null ? me.seat : -1;
 }
 
 // De tellers zoals dit apparaat ze ziet: wat hier al is gespeeld telt mee, ook als de server het nog niet heeft bevestigd.

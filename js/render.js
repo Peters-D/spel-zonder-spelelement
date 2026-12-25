@@ -38,6 +38,8 @@ function fillCard(el, card, turn){
 function renderGrid(faceDown, warFlags){
   if (typeof animFinishAll === 'function') animFinishAll(); // een nieuwe stap: lopende kaartanimaties springen naar hun eind
   const grid = document.getElementById('playerGrid');
+  // Het rooster wordt opnieuw opgebouwd: staat de toetsenbordfocus op een naambordje, dan gaat die straks terug naar dezelfde speler.
+  const focused = Array.from(grid.children).findIndex(slot => slot.children[0] === document.activeElement);
   grid.innerHTML = '';
   const count = game.players.length;
   grid.dataset.count = count;
@@ -87,6 +89,7 @@ function renderGrid(faceDown, warFlags){
     slot.addEventListener('click', () => showDeckViewer(p));
     grid.appendChild(slot);
   });
+  if (focused >= 0 && focused < count) grid.children[focused].children[0].focus({ preventScroll: true });
   updatePotPile();
   updateDiscardPile();
   updateIntegrity();

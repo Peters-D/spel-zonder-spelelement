@@ -3007,6 +3007,11 @@ asyncTests.push(async () => {
   const steps = (a, b, c) => run(`__srv.players[0].steps = ${a}; __srv.players[1].steps = ${b}; __srv.players[2].steps = ${c}`);
   await run('groupsRefresh()');
   want('Jij bent aan de beurt. Bas en Cor ook nog.', 'aan het begin');
+  // De database geeft de spelers in wisselende volgorde terug: dat mag de stoelen en de namen niet verschuiven.
+  run('__srv.players.reverse()'); await run('groupsRefresh()');
+  if (run('groupsMySeat()') !== 0) fail('je stoel hoort niet te veranderen als de database een andere volgorde geeft');
+  want('Jij bent aan de beurt. Bas en Cor ook nog.', 'bij een andere volgorde uit de database');
+  run('__srv.players.reverse()'); await run('groupsRefresh()');
   // De tekst volgt de klik meteen, ook al heeft de server nog niet geantwoord.
   run('advance()'); await settle();
   want('Wacht op Bas en Cor.', 'na een klik zonder antwoord');
